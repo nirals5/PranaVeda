@@ -72,6 +72,8 @@ import com.pranaveda.app.ui.chat.SectionLabel
 import com.pranaveda.app.ui.theme.Pv
 import com.pranaveda.app.ui.theme.cardSurface
 import com.pranaveda.app.voice.HeyAmrita
+import com.pranaveda.app.usage.UsageEventName
+import com.pranaveda.app.usage.UsageStore
 import com.pranaveda.app.voice.WakePhrase
 import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
@@ -133,6 +135,9 @@ private fun heyAmrita(): HeyAmrita = (LocalContext.current.applicationContext as
 @Composable
 private fun heartSensor(): HeartSensor = (LocalContext.current.applicationContext as PranaVedaApplication).heartSensor
 
+@Composable
+private fun usageStore(): UsageStore = (LocalContext.current.applicationContext as PranaVedaApplication).usage
+
 /** While the practice is open, "Hey Amrita, pause" and the rest go to [obey]. */
 @Composable
 private fun ListenForCommands(obey: (WakePhrase.Command?) -> Unit) {
@@ -159,6 +164,7 @@ private fun rememberSpeechGuide(): SpeechGuide {
 fun GuidedPracticeScreen(result: RecommendationResult, onClose: () -> Unit) {
     val poses = result.yogaPractice.poses
     val practice = practiceStore()
+    val usage = usageStore()
     val guide = rememberSpeechGuide()
     val sequence = remember { PoseSequence(poses.map { poseSeconds(it.duration) }) }
     var version by remember { mutableIntStateOf(0) }
@@ -198,6 +204,7 @@ fun GuidedPracticeScreen(result: RecommendationResult, onClose: () -> Unit) {
                 notice.cancel()
                 val summary = heart.finish()
                 heartNote = summary?.movedNote(PracticeLogEntry.Kind.Ritual)
+                usage.track(UsageEventName.PracticeFinished)
                 loggedId = practice.log(
                     PracticeLogEntry.Kind.Ritual,
                     result.yogaPractice.title,
@@ -232,6 +239,7 @@ fun GuidedPracticeScreen(result: RecommendationResult, onClose: () -> Unit) {
 
     LaunchedEffect(Unit) {
         poses.firstOrNull()?.let {
+            usage.track(UsageEventName.PracticeStarted)
             guide.speak(Guidance.startPose(it))
             guide.prefetch(listOf(Guidance.nextLine(0, poses)))
         }
@@ -296,6 +304,7 @@ fun GuidedPracticeScreen(result: RecommendationResult, onClose: () -> Unit) {
 @Composable
 fun BreathworkPacerScreen(pattern: BreathworkPattern, result: RecommendationResult?, onClose: () -> Unit) {
     val practice = practiceStore()
+    val usage = usageStore()
     val guide = rememberSpeechGuide()
     val pacer = remember { BreathPacer(pattern) }
     // Every cue fetched while they read the pattern, so each lands on its breath.
@@ -336,6 +345,7 @@ fun BreathworkPacerScreen(pattern: BreathworkPattern, result: RecommendationResu
                 notice.cancel()
                 val summary = heart.finish()
                 heartNote = summary?.movedNote(PracticeLogEntry.Kind.Breathwork)
+                usage.track(UsageEventName.PracticeFinished)
                 loggedId = practice.log(PracticeLogEntry.Kind.Breathwork, pattern.name, pacer.totalMinutes, result, summary).id
                 guide.speak(Guidance.breathworkComplete(pattern.name))
                 finished = true
@@ -347,6 +357,7 @@ fun BreathworkPacerScreen(pattern: BreathworkPattern, result: RecommendationResu
     fun toggle() {
         if (!started) {
             started = true
+            usage.track(UsageEventName.PracticeStarted)
             heart.begin()
             guide.speak(Guidance.beginBreathwork(pattern.name, pattern.caution))
             handle(listOf(pacer.startEvent), speak = false)

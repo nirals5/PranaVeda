@@ -16,6 +16,7 @@ import com.pranaveda.app.model.PracticeStore
 import com.pranaveda.app.model.SavedRitualStore
 import com.pranaveda.app.push.PushSetup
 import com.pranaveda.app.push.PushStore
+import com.pranaveda.app.usage.UsageStore
 import com.pranaveda.app.voice.AmritaVoice
 import com.pranaveda.app.voice.HeyAmrita
 import com.pranaveda.app.widget.WidgetBridge
@@ -79,6 +80,13 @@ class PranaVedaApplication : Application() {
         PushStore(this, AccountApi(), getSharedPreferences("pranaveda", MODE_PRIVATE), appScope).also {
             it.auth = auth
             it.calendar = calendar
+        }
+    }
+
+    /** Usage counts (KAN-32): per install, never the account. */
+    val usage: UsageStore by lazy {
+        UsageStore(getSharedPreferences(UsageStore.FILE, MODE_PRIVATE), getSharedPreferences("pranaveda", MODE_PRIVATE)).also {
+            it.signedIn = { auth.isSignedIn }
         }
     }
 

@@ -103,6 +103,7 @@ fun AccountScreen(auth: AuthStore, chat: ChatViewModel? = null, onBegin: () -> U
             PracticeCalendarCard(app.practice, onOpenRitual = { reopening = it }, onBegin = onBegin)
             PracticeTrendsCard(app.practice, app.health)
             SavedRitualsCard(app.saved, onOpen = { reopening = it })
+            UsageCard(app.usage)
             reopening?.let { RitualSheet(it) { reopening = null } }
             Credits()
         }
