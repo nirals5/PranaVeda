@@ -5,7 +5,7 @@ import UserNotifications
 
 @main
 struct PranaVedaApp: App {
-    @State private var chat = ChatViewModel()
+    @State private var chat = ChatViewModel(usage: .shared)
     @State private var catalog = CatalogStore()
     @State private var auth = AuthStore()
     /// The sign-in callbacks are set, so the session may be confirmed.
@@ -111,6 +111,11 @@ struct PranaVedaApp: App {
                 if phase == .active { Task { await connections.sync() } }
                 // Free time is read on screen; reminders are planned on leaving.
                 if phase != .inactive { calendar.setActive(phase == .active) }
+                // Usage counts (KAN-32): an open is counted on arriving, and
+                // what waits is sent then and on leaving.
+                UsageStore.shared.signedIn = auth.isSignedIn
+                UsageStore.shared.screen(phase)
+                if phase != .inactive { sendUsage() }
             }
             .onChange(of: voice.isSpeaking) { _, speaking in heyAmrita.hold(.replying, speaking) }
             .onChange(of: router.pending, initial: true) {
@@ -131,6 +136,8 @@ struct PranaVedaApp: App {
             .onChange(of: calendar.reminderOpened, initial: true) { _, opened in
                 guard opened > 0 else { return }
                 ReminderTrace.note("opening Amrita")
+                UsageStore.shared.signedIn = auth.isSignedIn
+                UsageStore.shared.track(.nudgeOpened)
                 openedRitual = nil
                 practicingRitual = nil
                 playingFlow = nil
@@ -183,6 +190,7 @@ struct PranaVedaApp: App {
                 await auth.restore()
             }
             .task { await catalog.loadIfNeeded() }
+            .onChange(of: auth.isSignedIn) { _, signedIn in UsageStore.shared.signedIn = signedIn }
             // Free-time nudges from the server while signed in (KAN-31).
             .onChange(of: auth.isSignedIn && calendar.remindersOn, initial: true) { _, wanted in
                 Task { await PushStore.shared.update(wanted: wanted) }
@@ -194,8 +202,18 @@ struct PranaVedaApp: App {
                     try? await Task.sleep(for: .seconds(5 * 60))
                     guard !Task.isCancelled else { return }
                     await PushStore.shared.report(seen: true)
+                    await UsageStore.shared.flush()
                 }
             }
+        }
+    }
+
+    /// On leaving, iOS is asked for the moment it takes.
+    private func sendUsage() {
+        let done = AuthStore.beginBackgroundWork("Usage counts")
+        Task {
+            await UsageStore.shared.flush()
+            done()
         }
     }
 

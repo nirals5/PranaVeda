@@ -34,6 +34,7 @@ struct AccountView: View {
                         PracticeCalendarView(practice: practice, onBegin: onBegin)
                         PracticeTrendsView(practice: practice, health: health)
                         SavedRitualsView(saved: saved)
+                        UsageSettings()
                         if let message = auth.problem ?? notice {
                             Text(message).font(Theme.bodySmall).foregroundStyle(Theme.terracotta)
                         }
