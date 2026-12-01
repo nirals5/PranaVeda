@@ -39,6 +39,8 @@ final class ChatViewModel {
 
     private let api: APIClient
     private let defaults: UserDefaults
+    /// Counts messages sent, never what they say (KAN-32).
+    private let usage: UsageStore?
     private var streamTask: Task<Void, Never>?
 
     private static let profileKey = "pranaveda_profile"
@@ -49,7 +51,8 @@ final class ChatViewModel {
     private static let backupKey = "pranaveda_profile_before_signin"
     private static let declinedOfferKey = "pranaveda_profile_offer_declined"
 
-    init(api: APIClient = APIClient(), defaults: UserDefaults = .standard) {
+    init(api: APIClient = APIClient(), defaults: UserDefaults = .standard, usage: UsageStore? = nil) {
+        self.usage = usage
         self.api = api
         self.defaults = defaults
         if let data = defaults.data(forKey: Self.profileKey),
@@ -87,6 +90,7 @@ final class ChatViewModel {
     func send(_ text: String, spoken: Bool = false) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isStreaming else { return }
+        usage?.track(.chatSent)
         stopSpeaking?()
 
         items.append(ChatItem(role: .user, text: trimmed))

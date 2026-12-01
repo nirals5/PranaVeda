@@ -54,6 +54,7 @@ struct GuidedPracticeView: View {
             heyAmrita.practiceCommands = { obey($0) }
             WatchHeart.shared.begin()
             SiriBridge.practiceBegan(result)
+            if !poses.isEmpty { UsageStore.shared.track(.practiceStarted) }
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
@@ -154,6 +155,7 @@ struct GuidedPracticeView: View {
                 isRunning = false
                 let heart = WatchHeart.shared.finish()
                 heartNote = heart?.movedNote(kind: .ritual)
+                UsageStore.shared.track(.practiceFinished)
                 loggedId = practice.log(kind: .ritual, title: result.yogaPractice.title,
                                         durationMinutes: result.yogaPractice.durationMinutes ?? sequence.durations.reduce(0, +) / 60,
                                         result: result, heart: heart).id
@@ -279,6 +281,7 @@ struct BreathworkPacerView: View {
     private func toggle() {
         if !started {
             started = true
+            UsageStore.shared.track(.practiceStarted)
             WatchHeart.shared.begin()
             guide.speak(Guidance.beginBreathwork(pattern.name, caution: pattern.caution))
             handle([pacer.startEvent], speakFirst: false)
@@ -350,6 +353,7 @@ struct BreathworkPacerView: View {
                 isRunning = false
                 let heart = WatchHeart.shared.finish()
                 heartNote = heart?.movedNote(kind: .breathwork)
+                UsageStore.shared.track(.practiceFinished)
                 loggedId = practice.log(kind: .breathwork, title: pattern.name, durationMinutes: pacer.totalMinutes, result: result, heart: heart).id
                 guide.speak(Guidance.breathworkComplete(pattern.name))
                 liveActivity.end()
