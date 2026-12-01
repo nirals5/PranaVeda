@@ -55,6 +55,7 @@ import com.pranaveda.app.ui.chat.ChatScreen
 import com.pranaveda.app.ui.chat.ChatViewModel
 import com.pranaveda.app.ui.library.CatalogViewModel
 import com.pranaveda.app.ui.library.LibraryScreen
+import com.pranaveda.app.usage.UsageEventName
 import com.pranaveda.app.ui.theme.Pv
 import com.pranaveda.app.ui.theme.PranaVedaTheme
 
@@ -64,13 +65,18 @@ class MainActivity : ComponentActivity() {
     /** A link waiting to be followed (pranaveda://talk, …/you, …/ritual/<id>, …/practice). */
     private var link by mutableStateOf<Uri?>(null)
 
+    /** The link is an old one, the app reopened from the list of recent apps. */
+    private var linkFromHistory = false
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        linkFromHistory = false
         link = intent.data
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         if (savedInstanceState == null) link = intent?.data
+        linkFromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         // Light design always: dark status and navigation bar icons.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
@@ -102,7 +108,10 @@ class MainActivity : ComponentActivity() {
                         }
                         "you" -> tab = 3
                         // A free-time reminder: the welcome shows the opening.
-                        "amrita" -> tab = 0
+                        "amrita" -> {
+                            if (!linkFromHistory) (application as PranaVedaApplication).usage.track(UsageEventName.NudgeOpened)
+                            tab = 0
+                        }
                         "practice" -> {
                             openedRitual = null
                             val newest = (application as PranaVedaApplication).saved.rituals.firstOrNull()
@@ -145,6 +154,16 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(wantPush) { app.push.update(wantPush) }
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { app.push.setOnScreen(true) }
                 LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { app.push.setOnScreen(false) }
+                // Usage counts (KAN-32): an open is counted on arriving (not on turning
+                // the phone), and what waits is sent then and on leaving.
+                LifecycleEventEffect(Lifecycle.Event.ON_START) {
+                    app.usage.shown()
+                    app.usage.sendWhile(onScreen = true, app.appScope)
+                }
+                LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+                    if (!isChangingConfigurations) app.usage.left()
+                    app.usage.sendWhile(onScreen = false, app.appScope)
+                }
                 LifecycleEventEffect(Lifecycle.Event.ON_STOP) { heyAmrita.hold(HeyAmrita.Hold.Background, true) }
 
                 openedRitual?.let { RitualSheet(it) { openedRitual = null } }

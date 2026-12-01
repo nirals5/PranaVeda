@@ -20,6 +20,7 @@ import com.pranaveda.app.net.ChatEvent
 import com.pranaveda.app.net.ChatMessage
 import com.pranaveda.app.net.ChatRequest
 import com.pranaveda.app.net.HttpStatusException
+import com.pranaveda.app.usage.UsageEventName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -57,6 +58,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val health = (application as PranaVedaApplication).health
     private val place = (application as PranaVedaApplication).place
     private val calendar = (application as PranaVedaApplication).calendar
+    private val usage = (application as PranaVedaApplication).usage
     private val prefs = application.getSharedPreferences("pranaveda", Context.MODE_PRIVATE)
 
     /** This phone's own profile from before sign-in, while someone is signed in. */
@@ -154,6 +156,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun send(text: String, spoken: Boolean = false) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() || isStreaming) return
+        usage.track(UsageEventName.ChatSent)
         stopSpeaking?.invoke()
 
         items = items + ChatItem(ChatItem.Role.User, trimmed)

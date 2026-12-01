@@ -9,6 +9,7 @@ import com.pranaveda.app.model.DailyInsight
 import com.pranaveda.app.model.DoshaGuide
 import com.pranaveda.app.model.PvJson
 import com.pranaveda.app.place.LocationContext
+import com.pranaveda.app.usage.UsageBatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -152,6 +153,18 @@ class ApiClient(
         timeoutSeconds?.let { call.timeout().timeout(it, java.util.concurrent.TimeUnit.SECONDS) }
         call.execute().use { response ->
             if (response.code == 200) response.body.bytes().takeIf { it.isNotEmpty() } else null
+        }
+    }
+
+    /** Usage counts (KAN-32). No sign-in and no cookies: nothing in it can say who sent it. False when not accepted. */
+    suspend fun sendUsage(batch: UsageBatch): Boolean = withContext(Dispatchers.IO) {
+        val body = PvJson.encodeToString(UsageBatch.serializer(), batch)
+        val call = http.newCall(Request.Builder().url(baseUrl.resolve("api/usage")!!).post(body.toRequestBody(JSON)).build())
+        call.timeout().timeout(20, TimeUnit.SECONDS)
+        try {
+            call.execute().use { it.code == 200 }
+        } catch (_: IOException) {
+            false
         }
     }
 
