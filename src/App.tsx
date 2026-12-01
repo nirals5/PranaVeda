@@ -11,6 +11,7 @@ import AmritaChat from './components/AmritaChat';
 import DoshaProfileView from './components/DoshaProfileView';
 import ExploreView from './components/ExploreView';
 import FlowsView from './components/FlowsView';
+import ShopView from './components/ShopView';
 import { useAmritaChat } from './hooks/useAmritaChat';
 import { Experience, RecommendationResult, SavedPractice, WellnessProfile } from './types';
 import { saveAccountExperience } from './lib/auth';
@@ -35,7 +36,7 @@ import { useConnectionsSync } from './hooks/useConnectionsSync';
 
 export default function App() {
   const prefersReducedMotion = useReducedMotion();
-  const [currentView, setCurrentView] = useState<'coach' | 'dosha' | 'recovery' | 'flows' | 'explore' | 'profile'>('coach');
+  const [currentView, setCurrentView] = useState<'coach' | 'dosha' | 'recovery' | 'flows' | 'explore' | 'shop' | 'profile'>('coach');
   const [showAmritaHint, setShowAmritaHint] = useState(true);
   const hoverTimerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
@@ -327,6 +328,17 @@ export default function App() {
           </button>
 
           <button
+            onClick={() => setCurrentView('shop')}
+            className={`flex-1 sm:flex-none py-2 px-1.5 sm:px-5 rounded-xl text-[11px] sm:text-[14px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer ${
+              currentView === 'shop'
+                ? 'bg-[#8A79A5]/90 text-white shadow-sm'
+                : 'text-stone-550 hover:text-stone-900'
+            }`}
+          >
+            Shop
+          </button>
+
+          <button
             onClick={() => setCurrentView('profile')}
             aria-label="Profile and connectors"
             title="Profile and connectors"
@@ -342,7 +354,7 @@ export default function App() {
       </header>
 
       {/* 3. Main Central App Area */}
-      <main className="flex-1 flex flex-col items-center justify-center w-full max-w-7xl mx-auto z-10 relative">
+      <main className={`flex-1 flex flex-col items-center justify-center w-full mx-auto relative ${currentView === 'shop' ? '' : 'max-w-7xl z-10'}`}>
         <AnimatePresence mode="wait">
 
           {/* DOSHA PROFILE SCREEN */}
@@ -403,6 +415,19 @@ export default function App() {
               className="w-full"
             >
               <ExploreView conditions={profile.conditions} />
+            </motion.div>
+          )}
+
+          {/* SHOP SCREEN (the SkiD O2 store, in place) */}
+          {currentView === 'shop' && (
+            <motion.div
+              key="shop"
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -15 }}
+              className="w-full"
+            >
+              <ShopView />
             </motion.div>
           )}
 
