@@ -31,6 +31,8 @@ export function createUsage(deps: Deps, appVersion: string) {
   const { storage, now, uuid } = deps;
   let signedIn = false;
   let sending = false;
+  // How many at the front of the queue are on their way.
+  let inFlight = 0;
 
   const read = (): QueuedEvent[] => {
     try {
@@ -44,8 +46,10 @@ export function createUsage(deps: Deps, appVersion: string) {
     try {
       if (queue.length) storage.setItem(QUEUE_KEY, JSON.stringify(queue));
       else storage.removeItem(QUEUE_KEY);
+      return true;
     } catch {
       // Storage full or blocked: counts are not worth an error.
+      return false;
     }
   };
   const isOn = () => storage.getItem(OFF_KEY) !== '1';
@@ -67,29 +71,33 @@ export function createUsage(deps: Deps, appVersion: string) {
       else {
         storage.setItem(OFF_KEY, '1');
         storage.removeItem(QUEUE_KEY);
+        inFlight = 0;
       }
     },
     track(name: UsageEventName) {
       if (!isOn()) return;
-      write([...read(), { name, at: now(), signedIn }].slice(-MAX_QUEUED));
+      const queue = [...read(), { name, at: now(), signedIn }];
+      const dropped = Math.max(0, queue.length - MAX_QUEUED);
+      if (write(queue.slice(dropped))) inFlight = Math.max(0, inFlight - dropped);
     },
-    // One batch after another while each is accepted; what failed waits for next time.
+    // One batch after another while each is accepted; what failed waits for
+    // next time. Switched off meanwhile, the rest is never sent.
     async flush(send: UsageSend, opts: { leaving?: boolean } = {}) {
       if (!isOn() || sending) return;
       sending = true;
       try {
-        const fresh = read().filter((e) => e.at >= now() - OLDEST_MS);
-        write(fresh);
-        while (fresh.length) {
-          const batch = fresh.slice(0, MAX_BATCH);
+        if (!write(read().filter((e) => e.at >= now() - OLDEST_MS))) return;
+        while (isOn()) {
+          const batch = read().slice(0, MAX_BATCH);
+          if (!batch.length) return;
+          inFlight = batch.length;
           const body = JSON.stringify({ installId: installId(), platform: 'web', appVersion, events: batch });
           if (!(await send(body, { leaving: !!opts.leaving }))) return;
-          fresh.splice(0, batch.length);
           // Events tracked meanwhile stay queued behind the sent ones.
-          write(read().slice(batch.length));
-          if (opts.leaving) return;
+          if (!write(read().slice(inFlight)) || opts.leaving) return;
         }
       } finally {
+        inFlight = 0;
         sending = false;
       }
     },
