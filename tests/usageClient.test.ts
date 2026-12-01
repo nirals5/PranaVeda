@@ -102,6 +102,59 @@ describe('usage counts on the website', () => {
     expect(sent.flatMap((b) => b.events).map((e: any) => e.name)).toEqual(['nudge_opened']);
   });
 
+  // A send that does something while its first batch is on the way.
+  const during = (act: () => void) => {
+    const sent: any[] = [];
+    const send: UsageSend = async (body) => {
+      sent.push(JSON.parse(body));
+      if (sent.length === 1) act();
+      return true;
+    };
+    return { sent, send, events: () => sent.flatMap((b) => b.events) };
+  };
+
+  it('stops the rest when switched off during a send', async () => {
+    const { usage, storage } = setup();
+    for (let i = 0; i < 60; i++) usage.track('app_open');
+    const { sent, send } = during(() => usage.setOn(false));
+    await usage.flush(send);
+    expect(sent).toHaveLength(1);
+    expect(storage.data.has('pranaveda_usage_queue')).toBe(false);
+  });
+
+  it('keeps what came after being switched off and on during a send', async () => {
+    const { usage } = setup();
+    for (let i = 0; i < 60; i++) usage.track('app_open');
+    const { send, events } = during(() => {
+      usage.setOn(false);
+      usage.setOn(true);
+      usage.track('chat_sent');
+    });
+    await usage.flush(send);
+    await usage.flush(send);
+    // The 50 on their way, none of the 10 forgotten, then the new one.
+    expect(events().map((e: any) => e.name)).toEqual([...Array(50).fill('app_open'), 'chat_sent']);
+  });
+
+  it('loses nothing recorded during a send with the queue full', async () => {
+    const { usage } = setup();
+    for (let i = 0; i < 200; i++) usage.track('app_open');
+    const { send, events } = during(() => usage.track('chat_sent'));
+    await usage.flush(send);
+    await usage.flush(send);
+    expect(events()).toHaveLength(201);
+    expect(events().at(-1).name).toBe('chat_sent');
+  });
+
+  it('keeps what is recorded while a closing tab sends', async () => {
+    const { usage } = setup();
+    usage.track('app_open');
+    const { send, events } = during(() => usage.track('chat_sent'));
+    await usage.flush(send, { leaving: true });
+    await usage.flush(send);
+    expect(events().map((e: any) => e.name)).toEqual(['app_open', 'chat_sent']);
+  });
+
   it('survives storage it cannot read', async () => {
     const { usage, storage } = setup();
     storage.data.set('pranaveda_usage_queue', 'not json');
