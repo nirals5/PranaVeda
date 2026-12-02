@@ -128,7 +128,7 @@ describe.skipIf(!runnable)('checkout and orders, real database', () => {
     const made = await store.complete(a.event, a.checkout, order(a.session));
     const [saved] = await getDb().select({ id: shopOrders.id }).from(shopOrders).where(eq(shopOrders.stripeSessionId, a.session));
     const items = await getDb().select().from(schema.shopOrderItems).where(eq(schema.shopOrderItems.orderId, saved.id));
-    expect(items).toEqual([{ orderId: saved.id, sku: SKU, productId: 'vitest-chk-bag', name: 'Vitest bag', option: null, priceCents: 5500, quantity: 1 }]);
+    expect(items).toEqual([{ orderId: saved.id, sku: SKU, productId: 'vitest-chk-bag', name: 'Vitest bag', option: null, priceCents: 5500, quantity: 1, returnedQuantity: 0 }]);
     expect(made).not.toBeNull();
   });
 

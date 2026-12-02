@@ -15,6 +15,8 @@ const pgCode = (err: unknown): string | undefined => {
   return e?.code ?? e?.cause?.code;
 };
 const UNIQUE_VIOLATION = '23505';
+// A raw statement's rows, however the driver hands them back.
+const rowsOf = (result: unknown): unknown[] => ((result as { rows?: unknown[] })?.rows ?? (result as unknown[])) || [];
 const DIVISION_BY_ZERO = '22012';
 
 async function release(checkoutId: string) {
@@ -167,6 +169,65 @@ export const dbCheckoutStore: CheckoutStore = {
       return { number: number ?? '', checkoutId };
     } catch (err) {
       if (pgCode(err) === UNIQUE_VIOLATION) return null; // this event, or this session, was already handled
+      throw err;
+    }
+  },
+
+  // KAN-53: Stripe sends the charge's running refunded total. It only ever
+  // raises what's recorded (an older event arriving late changes nothing),
+  // and a full refund makes the order refunded. One transaction with the
+  // event's id, so the same event twice counts once.
+  async refund(eventId, paymentIntent, refundedCents, full) {
+    const db = getDb();
+    try {
+      const results = await db.batch([
+        db.insert(schema.shopStripeEvents).values({ id: eventId, type: 'charge.refunded' }),
+        db.execute(sql`
+          with old as (
+            select id, status, refunded_cents from ${shopOrders} where stripe_payment_intent = ${paymentIntent}
+          ), u as (
+            update ${shopOrders} o
+            set refunded_cents = greatest(o.refunded_cents, ${refundedCents}::int),
+                status = case when ${full}::boolean then 'refunded' else o.status end
+            from old where o.id = old.id
+            returning o.id, o.number, o.email, o.status, o.refunded_cents, old.refunded_cents as before, old.status as was
+          ), e as (
+            insert into ${schema.shopOrderEvents} (order_id, actor, action, detail)
+            select id, 'stripe', case when ${full}::boolean then 'refunded' else 'partly_refunded' end,
+                   jsonb_build_object('amountCents', refunded_cents - before, 'refundedCents', refunded_cents)
+            from u where refunded_cents > before or (${full}::boolean and was <> 'refunded')
+          )
+          select number, email, status, refunded_cents as "refundedCents", refunded_cents - before as "amountCents" from u`),
+      ]);
+      const [row] = rowsOf(results[1]) as { number: string; email: string; status: string; refundedCents: number; amountCents: number }[];
+      return row ? { ...row, full } : null;
+    } catch (err) {
+      if (pgCode(err) === UNIQUE_VIOLATION) return null;
+      throw err;
+    }
+  },
+
+  // KAN-53: a dispute puts the order in "needs attention" for the store.
+  async dispute(eventId, paymentIntent, detail) {
+    const db = getDb();
+    try {
+      const results = await db.batch([
+        db.insert(schema.shopStripeEvents).values({ id: eventId, type: 'charge.dispute.created' }),
+        db.execute(sql`
+          with u as (
+            update ${shopOrders} set status = 'needs_attention'
+            where stripe_payment_intent = ${paymentIntent}
+            returning id, number
+          ), e as (
+            insert into ${schema.shopOrderEvents} (order_id, actor, action, detail)
+            select id, 'stripe', 'disputed', ${JSON.stringify(detail)}::jsonb from u
+          )
+          select number from u`),
+      ]);
+      const [row] = rowsOf(results[1]) as { number: string }[];
+      return row ? { number: row.number } : null;
+    } catch (err) {
+      if (pgCode(err) === UNIQUE_VIOLATION) return null;
       throw err;
     }
   },

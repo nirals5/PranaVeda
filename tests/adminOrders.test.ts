@@ -15,13 +15,14 @@ const order = (number: string, status: OrderSummary['status']): OrderDetail => (
   shippingName: 'Test Buyer',
   totalCents: 9300,
   itemCount: 1,
+  refundedCents: 0,
   subtotalCents: 9300,
   shippingCents: 0,
   taxCents: 0,
   shippingAddress: { line1: '1 Test Street', line2: null, city: 'Testville', state: 'TX', postal_code: '78701', country: 'US' },
   carrier: status === 'shipped' ? 'USPS' : null,
   trackingNumber: status === 'shipped' ? '9400 1' : null,
-  items: [{ sku: 'PV-4089', name: 'Daily Ayur Kit', option: null, priceCents: 9300, quantity: 1 }],
+  items: [{ sku: 'PV-4089', name: 'Daily Ayur Kit', option: null, priceCents: 4650, quantity: 2, returnedQuantity: 0 }],
   history: [{ at: '2026-12-01T22:33:06.000Z', actor: 'stripe', action: 'paid', detail: null }],
 });
 
@@ -49,6 +50,14 @@ beforeEach(() => {
         const o = orders.find((x) => x.number === ship[1])!;
         Object.assign(o, { status: 'shipped', carrier: 'USPS', trackingNumber: '9400 2' });
         o.history.push({ at: '2026-12-02T09:00:00.000Z', actor: 'owner@example.com', action: 'shipped', detail: { carrier: 'USPS', tracking: '9400 2' } });
+        return new Response(JSON.stringify({ order: o }));
+      }
+      const ret = url.match(/^\/api\/shop\/admin\/orders\/(PV-\d+)\/return$/);
+      if (ret && method === 'POST') {
+        const o = orders.find((x) => x.number === ret[1])!;
+        const back = JSON.parse(String(init!.body)).items as { sku: string; quantity: number; resellable: boolean }[];
+        for (const b of back) o.items.find((i) => i.sku === b.sku)!.returnedQuantity += b.quantity;
+        o.history.push({ at: '2026-12-03T09:00:00.000Z', actor: 'owner@example.com', action: 'returned', detail: { items: back } });
         return new Response(JSON.stringify({ order: o }));
       }
       const one = url.match(/^\/api\/shop\/admin\/orders\/(PV-\d+)$/);
@@ -153,6 +162,50 @@ describe('admin orders page', () => {
     expect(within(slip).getByText(/Testville/)).toBeTruthy();
     expect(slip.textContent).not.toMatch(/\$/);
     expect(print).toHaveBeenCalled();
+  });
+
+  // KAN-53
+  it('shows what Stripe refunded, and disputes, in the order and its history', async () => {
+    orders[0].refundedCents = 2000;
+    orders[0].history.push(
+      { at: '2026-12-02T10:00:00.000Z', actor: 'stripe', action: 'partly_refunded', detail: { amountCents: 2000, refundedCents: 2000 } },
+      { at: '2026-12-02T11:00:00.000Z', actor: 'stripe', action: 'disputed', detail: { reason: 'fraudulent', amountCents: 9300 } }
+    );
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: /PV-1020/ }));
+    const detail = await screen.findByRole('region', { name: 'Order PV-1020' });
+    expect(within(detail).getByText(/Refunded \$20/)).toBeTruthy();
+    expect(within(detail).getByText(/Partly refunded \(\$20\) by Stripe/)).toBeTruthy();
+    expect(within(detail).getByText(/Disputed \(fraudulent\) by Stripe/)).toBeTruthy();
+  });
+
+  it('records a return: how many came back and whether they go back into stock', async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: /PV-1020/ }));
+    const detail = await screen.findByRole('region', { name: 'Order PV-1020' });
+    fireEvent.click(within(detail).getByRole('button', { name: 'Return received' }));
+    const save = within(detail).getByRole('button', { name: 'Save return' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    const qty = within(detail).getByLabelText('Daily Ayur Kit returned') as HTMLInputElement;
+    expect(qty.max).toBe('2');
+    fireEvent.change(qty, { target: { value: '1' } });
+    const back = within(detail).getByLabelText('Daily Ayur Kit back in stock') as HTMLInputElement;
+    expect(back.checked).toBe(true);
+    fireEvent.click(back); // damaged
+    fireEvent.click(save);
+    await waitFor(() => expect(calls.find((c) => c.url.endsWith('/return'))?.body).toEqual({ items: [{ sku: 'PV-4089', quantity: 1, resellable: false }] }));
+    expect(await within(detail).findByText(/1 returned/)).toBeTruthy();
+    expect(within(detail).getByText(/Return received \(1 damaged\) by owner@example.com/)).toBeTruthy();
+    expect(within(detail).queryByRole('button', { name: 'Save return' })).toBeNull();
+  });
+
+  it('offers no return once everything has come back', async () => {
+    orders[0].items[0].returnedQuantity = 2;
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: /PV-1020/ }));
+    const detail = await screen.findByRole('region', { name: 'Order PV-1020' });
+    expect(within(detail).getByText(/2 returned/)).toBeTruthy();
+    expect(within(detail).queryByRole('button', { name: 'Return received' })).toBeNull();
   });
 
   it('lists low stock', async () => {

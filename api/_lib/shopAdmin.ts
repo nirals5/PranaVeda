@@ -26,13 +26,14 @@ export interface OrderSummary {
 }
 
 export interface OrderDetail extends OrderSummary {
+  refundedCents: number; // refunds made in Stripe (KAN-53)
   subtotalCents: number;
   shippingCents: number;
   taxCents: number;
   shippingAddress: Record<string, unknown> | null;
   carrier: string | null;
   trackingNumber: string | null;
-  items: { sku: string; name: string; option: string | null; priceCents: number; quantity: number }[];
+  items: { sku: string; name: string; option: string | null; priceCents: number; quantity: number; returnedQuantity: number }[];
   history: { at: string; actor: string; action: string; detail: unknown }[];
 }
 
@@ -46,10 +47,20 @@ export interface LowStockRow {
 
 export type ShipResult = 'ok' | 'not_found' | 'already_shipped' | 'refunded';
 
+// Return received (KAN-53): how many of an item came back, and whether they
+// go back into stock (resellable) or not (damaged).
+export interface ReturnLine {
+  sku: string;
+  quantity: number;
+  resellable: boolean;
+}
+export type ReturnResult = 'ok' | 'not_found' | 'too_many';
+
 export interface AdminStore {
   listOrders(query: { status?: string; q?: string }): Promise<OrderSummary[]>;
   getOrder(number: string): Promise<OrderDetail | null>;
   markShipped(number: string, carrier: string, tracking: string, actor: string): Promise<ShipResult>;
+  receiveReturn(number: string, items: ReturnLine[], actor: string): Promise<ReturnResult>;
   lowStock(threshold: number): Promise<LowStockRow[]>;
 }
 
@@ -66,6 +77,22 @@ export function isAdmin(email: string | null | undefined): boolean {
 
 const ORDER_NUMBER = /^PV-\d{1,10}$/;
 const TRACKING = /^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$/;
+
+// The returned items, or null when the body isn't a list of distinct SKUs
+// each with a whole quantity and a stock choice.
+export function returnRequest(body: unknown): ReturnLine[] | null {
+  const items = (body as { items?: unknown } | undefined)?.items;
+  if (!Array.isArray(items) || items.length === 0 || items.length > 50) return null;
+  const out: ReturnLine[] = [];
+  for (const raw of items) {
+    const { sku, quantity, resellable } = (raw ?? {}) as Record<string, unknown>;
+    if (typeof sku !== 'string' || !sku || sku.length > 64 || out.some((l) => l.sku === sku)) return null;
+    if (!Number.isInteger(quantity) || (quantity as number) < 1 || (quantity as number) > 1000) return null;
+    if (typeof resellable !== 'boolean') return null;
+    out.push({ sku, quantity: quantity as number, resellable });
+  }
+  return out;
+}
 
 export function registerAdminRoutes(app: Express, deps: { store: AdminStore; userOf?: UserOf }) {
   const { store } = deps;
@@ -131,6 +158,23 @@ export function registerAdminRoutes(app: Express, deps: { store: AdminStore; use
     }
   });
 
+  app.post('/api/shop/admin/orders/:number/return', async (req, res) => {
+    try {
+      if (!isSameOrigin(req)) return res.status(403).json({ error: 'cross_origin' });
+      const user = await admin(req, res);
+      if (!user) return;
+      const items = returnRequest(req.body);
+      if (!items) return res.status(400).json({ error: 'items_required' });
+      if (!ORDER_NUMBER.test(req.params.number)) return res.status(404).json({ error: 'not_found' });
+      const result = await store.receiveReturn(req.params.number, items, (user.email ?? '').toLowerCase());
+      if (result === 'not_found') return res.status(404).json({ error: 'not_found' });
+      if (result !== 'ok') return res.status(409).json({ error: result });
+      res.json({ order: await store.getOrder(req.params.number) });
+    } catch (err) {
+      failed(res, err);
+    }
+  });
+
   app.get('/api/shop/admin/low-stock', async (req, res) => {
     try {
       if (!(await admin(req, res))) return;
@@ -174,7 +218,14 @@ export const dbAdminStore: AdminStore = {
     if (!o) return null;
     const [items, history] = await Promise.all([
       db
-        .select({ sku: shopOrderItems.sku, name: shopOrderItems.name, option: shopOrderItems.option, priceCents: shopOrderItems.priceCents, quantity: shopOrderItems.quantity })
+        .select({
+          sku: shopOrderItems.sku,
+          name: shopOrderItems.name,
+          option: shopOrderItems.option,
+          priceCents: shopOrderItems.priceCents,
+          quantity: shopOrderItems.quantity,
+          returnedQuantity: shopOrderItems.returnedQuantity,
+        })
         .from(shopOrderItems)
         .where(eq(shopOrderItems.orderId, o.id)),
       db
@@ -191,6 +242,7 @@ export const dbAdminStore: AdminStore = {
       shippingName: o.shippingName,
       totalCents: o.totalCents,
       itemCount: items.reduce((n, i) => n + i.quantity, 0),
+      refundedCents: o.refundedCents,
       subtotalCents: o.subtotalCents,
       shippingCents: o.shippingCents,
       taxCents: o.taxCents,
@@ -219,6 +271,43 @@ export const dbAdminStore: AdminStore = {
     const [o] = await getDb().select({ status: shopOrders.status }).from(shopOrders).where(eq(shopOrders.number, number));
     if (!o) return 'not_found';
     return o.status === 'refunded' ? 'refunded' : 'already_shipped';
+  },
+
+  async receiveReturn(number, items, actor) {
+    const db = getDb();
+    const [o] = await db.select({ id: shopOrders.id }).from(shopOrders).where(eq(shopOrders.number, number));
+    if (!o) return 'not_found';
+    // Every line must be an item of this order with that many still out, or
+    // nothing changes: when fewer item rows were updated than lines sent, no
+    // stock or history is written and the final 1 / 0 undoes the statement.
+    try {
+      await db.execute(sql`
+        with r as (
+          select * from jsonb_to_recordset(${JSON.stringify(items)}::jsonb) as r(sku text, quantity int, resellable boolean)
+        ), u as (
+          update ${shopOrderItems} i set returned_quantity = i.returned_quantity + r.quantity
+          from r
+          where i.order_id = ${o.id} and i.sku = r.sku and i.returned_quantity + r.quantity <= i.quantity
+          returning i.sku
+        ), ok as (
+          select (select count(*) from u) = (select count(*) from r) as all_in
+        ), s as (
+          update ${shopVariants} v set stock_on_hand = v.stock_on_hand + r.quantity
+          from r, ok
+          where v.sku = r.sku and r.resellable and ok.all_in
+          returning v.sku
+        ), e as (
+          insert into ${shopOrderEvents} (order_id, actor, action, detail)
+          select ${o.id}, ${actor}, 'returned', ${JSON.stringify({ items })}::jsonb from ok where ok.all_in
+          returning order_id
+        )
+        select 1 / (select count(*) from e)::int as done`);
+      return 'ok';
+    } catch (err) {
+      const e = err as { code?: string; cause?: { code?: string } };
+      if ((e?.code ?? e?.cause?.code) === '22012') return 'too_many';
+      throw err;
+    }
   },
 
   async lowStock(threshold) {

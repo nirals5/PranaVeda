@@ -856,6 +856,8 @@ export const shopOrders = pgTable(
     carrier: text('carrier'),
     trackingNumber: text('tracking_number'),
     shippedAt: timestamptz('shipped_at'),
+    // Refunds are made in Stripe's dashboard; its running total lands here (KAN-53).
+    refundedCents: integer('refunded_cents').notNull().default(0),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
   },
   (t) => [index('shop_orders_user_idx').on(t.userId), index('shop_orders_status_idx').on(t.status)]
@@ -874,6 +876,8 @@ export const shopOrderItems = pgTable(
     option: text('option'),
     priceCents: integer('price_cents').notNull(),
     quantity: integer('quantity').notNull(),
+    // Recorded with Return received on the admin page (KAN-53).
+    returnedQuantity: integer('returned_quantity').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.orderId, t.sku] })]
 );
