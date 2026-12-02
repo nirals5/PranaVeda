@@ -15,6 +15,7 @@
     "food:import": "tsx db/food/import.ts",
     "practice:import": "tsx db/practice/import.ts",
     "shop:import": "tsx db/shop/import.ts",
+    "shop:seed": "tsx db/shop/seed-from-skido2.ts",
     "usage:summary": "tsx db/usage/summary.ts"
   },
   "dependencies": {

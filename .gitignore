@@ -10,3 +10,6 @@ coverage/
 
 # Google OAuth client downloads contain a client secret.
 client_secret_*.json
+
+# KAN-48 seed output (npm run shop:seed): workbook and photos
+shop-seed/
