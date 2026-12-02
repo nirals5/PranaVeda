@@ -191,11 +191,23 @@ export const dbCheckoutStore: CheckoutStore = {
                 status = case when ${full}::boolean then 'refunded' else o.status end
             from old where o.id = old.id
             returning o.id, o.number, o.email, o.status, o.refunded_cents, old.refunded_cents as before, old.status as was
+          ), mine as (
+            -- A refund sent from the admin orders page (KAN-59) already has its
+            -- history entry, with who and why: mark it confirmed instead of
+            -- adding a second one.
+            update ${schema.shopRefunds} r set confirmed = true
+            where r.id = (
+              select r2.id from ${schema.shopRefunds} r2, u
+              where r2.order_id = u.id and r2.status in ('sending', 'sent') and not r2.confirmed
+                and r2.amount_cents = u.refunded_cents - u.before
+              order by r2.created_at limit 1)
+            returning r.id
           ), e as (
             insert into ${schema.shopOrderEvents} (order_id, actor, action, detail)
             select id, 'stripe', case when ${full}::boolean then 'refunded' else 'partly_refunded' end,
                    jsonb_build_object('amountCents', refunded_cents - before, 'refundedCents', refunded_cents)
-            from u where refunded_cents > before or (${full}::boolean and was <> 'refunded')
+            from u where (refunded_cents > before or (${full}::boolean and was <> 'refunded'))
+              and not exists (select 1 from mine)
           )
           select number, email, status, refunded_cents as "refundedCents", refunded_cents - before as "amountCents" from u`),
       ]);

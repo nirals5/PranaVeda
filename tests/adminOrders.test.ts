@@ -28,12 +28,25 @@ const order = (number: string, status: OrderSummary['status']): OrderDetail => (
 
 let orders: OrderDetail[];
 let status: number;
+// KAN-59: what GET /api/shop/admin/refunds answers, and what a refund answers.
+let refunds: Record<string, unknown>;
+let refundReply: { status: number; body: Record<string, unknown> };
 const calls: { url: string; method: string; body?: unknown }[] = [];
 
 beforeEach(() => {
   orders = [order('PV-1020', 'paid'), order('PV-1013', 'shipped')];
   status = 200;
   calls.length = 0;
+  refunds = {
+    enabled: true,
+    canRefund: true,
+    you: 'owner@example.com',
+    limits: { directMaxCents: 7500, maxCents: 15000, dailyCents: 30000, orderAgeDays: 90, requestDays: 7, signInMinutes: 15 },
+    todayCents: 0,
+    pending: [],
+    week: [],
+  };
+  refundReply = { status: 200, body: { status: 'sent' } };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -60,6 +73,10 @@ beforeEach(() => {
         o.history.push({ at: '2026-12-03T09:00:00.000Z', actor: 'owner@example.com', action: 'returned', detail: { items: back } });
         return new Response(JSON.stringify({ order: o }));
       }
+      if (url === '/api/shop/admin/refunds') return new Response(JSON.stringify(refunds));
+      if (/^\/api\/shop\/admin\/orders\/PV-\d+\/refunds$/.test(url) && method === 'POST')
+        return new Response(JSON.stringify(refundReply.body), { status: refundReply.status });
+      if (/^\/api\/shop\/admin\/refunds\/[^/]+\/approve$/.test(url) && method === 'POST') return new Response(JSON.stringify({ status: 'sent' }));
       const one = url.match(/^\/api\/shop\/admin\/orders\/(PV-\d+)$/);
       if (one) return new Response(JSON.stringify({ order: orders.find((x) => x.number === one[1]) }));
       if (url === '/api/shop/admin/low-stock')
@@ -213,6 +230,117 @@ describe('admin orders page', () => {
     show();
     await screen.findByRole('button', { name: /PV-1020/ });
     expect(screen.getByRole('link', { name: /Back to PranaVeda/ }).getAttribute('href')).toBe('/');
+  });
+
+  // KAN-59: refunds from this page.
+  const openOrder = async (number = 'PV-1020') => {
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(number) }));
+    return screen.findByRole('region', { name: `Order ${number}` });
+  };
+  const refundCall = () => calls.find((c) => c.url.endsWith('/refunds') && c.method === 'POST');
+
+  it('refunds after a confirm step that shows the buyer and the amount', async () => {
+    orders[0].refundedCents = 2000;
+    show();
+    const detail = await openOrder();
+    fireEvent.click(await within(detail).findByRole('button', { name: 'Refund' }));
+    const amount = within(detail).getByLabelText('Refund amount') as HTMLInputElement;
+    expect(amount.value).toBe('73.00'); // what's left
+    fireEvent.change(amount, { target: { value: '20' } });
+    fireEvent.change(within(detail).getByLabelText('Reason'), { target: { value: 'damaged' } });
+    const review = within(detail).getByRole('button', { name: 'Review refund' }) as HTMLButtonElement;
+    expect(review.disabled).toBe(true); // a note is needed
+    fireEvent.change(within(detail).getByLabelText('Note'), { target: { value: 'Torn strap' } });
+    fireEvent.click(review);
+    expect(within(detail).getByText(/Refund \$20 to buyer@example.com/)).toBeTruthy();
+    expect(within(detail).getByText(/can’t be undone/)).toBeTruthy();
+    fireEvent.click(within(detail).getByRole('button', { name: 'Refund $20' }));
+    await waitFor(() => expect(refundCall()?.body).toMatchObject({ amountCents: 2000, reason: 'damaged', note: 'Torn strap' }));
+    expect(String((refundCall()!.body as { id: string }).id)).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await within(detail).findByText(/Refund of \$20 sent/)).toBeTruthy();
+  });
+
+  it('turns a refund over $75 into a request, and says so before it’s sent', async () => {
+    refundReply = { status: 200, body: { status: 'requested' } };
+    show();
+    const detail = await openOrder();
+    fireEvent.click(await within(detail).findByRole('button', { name: 'Refund' }));
+    fireEvent.change(within(detail).getByLabelText('Refund amount'), { target: { value: '93' } });
+    fireEvent.change(within(detail).getByLabelText('Reason'), { target: { value: 'goodwill' } });
+    fireEvent.change(within(detail).getByLabelText('Note'), { target: { value: 'Late delivery' } });
+    fireEvent.click(within(detail).getByRole('button', { name: 'Review refund' }));
+    expect(within(detail).getByText(/other refund admin/)).toBeTruthy();
+    fireEvent.click(within(detail).getByRole('button', { name: 'Request approval for $93' }));
+    expect(await within(detail).findByText(/waiting for the other refund admin/i)).toBeTruthy();
+  });
+
+  it('points refunds over $150 to Stripe’s dashboard', async () => {
+    orders[0].totalCents = 20000;
+    show();
+    const detail = await openOrder();
+    fireEvent.click(await within(detail).findByRole('button', { name: 'Refund' }));
+    fireEvent.change(within(detail).getByLabelText('Refund amount'), { target: { value: '151' } });
+    expect(within(detail).getByText(/Stripe’s dashboard/)).toBeTruthy();
+    expect((within(detail).getByRole('button', { name: 'Review refund' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('asks for a fresh sign-in when the server wants one', async () => {
+    refundReply = { status: 401, body: { error: 'sign_in_again' } };
+    show();
+    const detail = await openOrder();
+    fireEvent.click(await within(detail).findByRole('button', { name: 'Refund' }));
+    fireEvent.change(within(detail).getByLabelText('Reason'), { target: { value: 'cancelled' } });
+    fireEvent.change(within(detail).getByLabelText('Note'), { target: { value: 'Asked to cancel' } });
+    fireEvent.click(within(detail).getByRole('button', { name: 'Review refund' }));
+    fireEvent.click(within(detail).getByRole('button', { name: /Request approval|Refund \$/ }));
+    expect(await within(detail).findByText(/sign in again/i)).toBeTruthy();
+    expect(within(detail).getByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
+  });
+
+  it('shows no Refund button when refunds are off, or to an admin who can’t refund', async () => {
+    refunds.enabled = false;
+    show();
+    let detail = await openOrder();
+    expect(within(detail).queryByRole('button', { name: 'Refund' })).toBeNull();
+    cleanup();
+    refunds.enabled = true;
+    refunds.canRefund = false;
+    show();
+    detail = await openOrder();
+    await screen.findByRole('region', { name: 'Refunds' });
+    expect(within(detail).queryByRole('button', { name: 'Refund' })).toBeNull();
+  });
+
+  it('offers to refund returned items, with the amount filled in', async () => {
+    show();
+    const detail = await openOrder();
+    fireEvent.click(within(detail).getByRole('button', { name: 'Return received' }));
+    fireEvent.change(within(detail).getByLabelText('Daily Ayur Kit returned'), { target: { value: '1' } });
+    fireEvent.click(within(detail).getByRole('button', { name: 'Save return' }));
+    fireEvent.click(await within(detail).findByRole('button', { name: 'Refund these items ($46.50)' }));
+    expect((within(detail).getByLabelText('Refund amount') as HTMLInputElement).value).toBe('46.50');
+    expect((within(detail).getByLabelText('Reason') as HTMLSelectElement).value).toBe('returned');
+  });
+
+  it('lists requests to approve, and the week’s refunds, flagging any with no return', async () => {
+    refunds.todayCents = 4500;
+    refunds.pending = [
+      { id: 'a1b2c3d4-0000-4000-8000-000000000001', number: 'PV-1020', amountCents: 9300, reason: 'goodwill', note: 'Late', requestedBy: 'partner@example.com', status: 'pending', approvedBy: null, createdAt: '2026-12-02T10:00:00.000Z' },
+      { id: 'a1b2c3d4-0000-4000-8000-000000000002', number: 'PV-1013', amountCents: 8000, reason: 'damaged', note: 'Torn', requestedBy: 'owner@example.com', status: 'pending', approvedBy: null, createdAt: '2026-12-02T11:00:00.000Z' },
+    ];
+    refunds.week = [
+      { number: 'PV-1013', amountCents: 4500, by: 'owner@example.com', reason: 'damaged', at: '2026-12-02T12:00:00.000Z', hasReturn: false },
+      { number: 'PV-1020', amountCents: 3000, by: 'stripe', reason: null, at: '2026-12-01T12:00:00.000Z', hasReturn: true },
+    ];
+    show();
+    const panel = await screen.findByRole('region', { name: 'Refunds' });
+    expect(await within(panel).findByText(/\$45 of \$300 refunded today/)).toBeTruthy();
+    const theirs = within(panel).getByRole('listitem', { name: /PV-1020 \$93/ });
+    fireEvent.click(within(theirs).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/shop/admin/refunds/a1b2c3d4-0000-4000-8000-000000000001/approve')).toBe(true));
+    const mine = within(panel).getByRole('listitem', { name: /PV-1013 \$80/ });
+    expect(within(mine).queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(within(panel).getByText(/No return recorded/)).toBeTruthy();
   });
 
   it('lists low stock', async () => {

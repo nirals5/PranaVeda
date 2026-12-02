@@ -22,6 +22,7 @@ import { registerCheckoutRoutes } from './_lib/shopCheckout.js';
 import { dbCheckoutStore } from './_lib/shopOrders.js';
 import { dbAdminStore, registerAdminRoutes } from './_lib/shopAdmin.js';
 import { dbMyOrdersStore, registerMyOrdersRoutes } from './_lib/shopMyOrders.js';
+import { dbRefundStore, registerRefundRoutes } from './_lib/shopRefunds.js';
 import { DOSHA_GUIDE, DOSHA_GUIDE_NOTE } from './_lib/doshaGuide.js';
 import { catalogOf, conditionConflicts, getCatalog } from './_lib/catalog.js';
 import { flows } from './_lib/flows.js';
@@ -2467,6 +2468,7 @@ registerCartRoutes(app);
 registerCheckoutRoutes(app, { store: dbCheckoutStore });
 registerAdminRoutes(app, { store: dbAdminStore });
 registerMyOrdersRoutes(app, { store: dbMyOrdersStore });
+registerRefundRoutes(app, { store: dbRefundStore });
 
 app.get('/api/catalog', async (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=3600');

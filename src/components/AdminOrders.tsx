@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, PackageCheck, Printer, Search, Undo2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, BadgeDollarSign, PackageCheck, Printer, Search, Undo2 } from 'lucide-react';
 import type { LowStockRow, OrderDetail, OrderSummary } from '../../api/_lib/shopAdmin';
+import type { RefundLimits, RefundRow, WeekRefund } from '../../api/_lib/shopRefunds';
 import { CARRIERS, trackingUrl } from '../../api/_lib/shopShipping';
 import { fetchWithSession } from '../lib/auth';
 import type { Auth } from '../hooks/useAuth';
@@ -26,11 +27,15 @@ const ACTION_LABEL: Record<string, string> = {
   partly_refunded: 'Partly refunded',
   disputed: 'Disputed',
   returned: 'Return received',
+  refund_sent: 'Refund sent',
+  refund_requested: 'Refund requested',
 };
 
 // The detail that goes with a history entry, in brackets after its label.
 function historyDetail(action: string, detail: unknown): string {
-  const d = (detail ?? {}) as { amountCents?: number; reason?: string; items?: { quantity: number; resellable: boolean }[] };
+  const d = (detail ?? {}) as { amountCents?: number; reason?: string; note?: string; approvedBy?: string | null; items?: { quantity: number; resellable: boolean }[] };
+  if ((action === 'refund_sent' || action === 'refund_requested') && typeof d.amountCents === 'number')
+    return ` (${formatPrice(d.amountCents)}, ${d.reason}: ${d.note}${d.approvedBy ? `; approved by ${d.approvedBy}` : ''})`;
   if ((action === 'refunded' || action === 'partly_refunded') && typeof d.amountCents === 'number') return ` (${formatPrice(d.amountCents)})`;
   if (action === 'disputed' && d.reason) return ` (${d.reason.replace(/_/g, ' ')})`;
   if (action === 'returned' && Array.isArray(d.items)) {
@@ -59,7 +64,61 @@ function StatusPill({ status }: { status: string }) {
   return <span className={`inline-block py-0.5 px-2 rounded-full text-[10.5px] font-mono uppercase tracking-wider font-bold ${tone}`}>{STATUS_LABEL[status] ?? status}</span>;
 }
 
-function OrderPanel({ order, onChanged, onPrint }: { order: OrderDetail; onChanged: (o: OrderDetail) => void; onPrint: () => void }) {
+// Refunds from this page (KAN-59). The server enforces every rule; the page
+// says what will happen before anything is sent.
+export interface RefundsInfo {
+  enabled: boolean; // off with SHOP_REFUNDS=off, or without a refund key
+  canRefund: boolean; // on SHOP_REFUND_ADMINS
+  you: string;
+  limits: RefundLimits;
+  todayCents: number;
+  pending: RefundRow[];
+  week: WeekRefund[];
+}
+
+const REFUND_REASON_LABEL: Record<string, string> = {
+  returned: 'Returned items',
+  damaged: 'Damaged or wrong item',
+  cancelled: 'Cancelled order',
+  goodwill: 'Goodwill',
+};
+
+const refundProblem = (error: string | undefined, message: string | undefined, limits: RefundLimits): string =>
+  ({
+    over_remaining: "That's more than is left to refund. Reload the order to see refunds made since.",
+    over_cap: `Over ${formatPrice(limits.maxCents)}: make this refund in Stripe’s dashboard.`,
+    over_daily: `That would go over today's ${formatPrice(limits.dailyCents)} limit for refunds from this page. Make it in Stripe’s dashboard, or wait until tomorrow.`,
+    too_old: `This order is more than ${limits.orderAgeDays} days old: refund it in Stripe’s dashboard.`,
+    no_return: 'Record the returned items with Return received first.',
+    no_payment: 'This order has no Stripe payment to refund.',
+    stripe_refused: `Stripe refused the refund${message ? `: ${message}` : '.'}`,
+    try_again: "Stripe didn't confirm the refund. Press the button again: it won't be refunded twice.",
+    refunds_off: 'Refunds from this page are turned off. Use Stripe’s dashboard.',
+    refunds_unavailable: 'Refunds from this page aren’t set up. Use Stripe’s dashboard.',
+    not_refund_admin: 'Your account can’t make refunds.',
+    rate_limited: 'Too many refunds in a row. Wait a minute and try again.',
+    own_request: 'You asked for this refund, so the other refund admin needs to approve it.',
+    expired: 'This request is too old to approve. Ask for the refund again.',
+    not_pending: 'This request was already approved.',
+  })[error ?? ''] ?? "Couldn't refund just now. Try again.";
+
+const newRefundId = () => crypto.randomUUID();
+
+function OrderPanel({
+  order,
+  onChanged,
+  onPrint,
+  refunds,
+  signIn,
+  onRefunded,
+}: {
+  order: OrderDetail;
+  onChanged: (o: OrderDetail) => void;
+  onPrint: () => void;
+  refunds: RefundsInfo | null;
+  signIn: React.ReactNode;
+  onRefunded: () => void;
+}) {
   const [carrier, setCarrier] = useState('');
   const [tracking, setTracking] = useState('');
   const [busy, setBusy] = useState(false);
@@ -74,6 +133,59 @@ function OrderPanel({ order, onChanged, onPrint }: { order: OrderDetail; onChang
     .filter((i) => (back[i.sku]?.quantity ?? 0) > 0)
     .map((i) => ({ sku: i.sku, quantity: back[i.sku].quantity, resellable: back[i.sku].resellable }));
 
+  // Refund (KAN-59): an inline form, then a confirm step. The id stays the
+  // same for this refund, so pressing again after a timeout can't refund twice.
+  const [refunding, setRefunding] = useState<{ id: string; amount: string; reason: string; note: string; reviewing: boolean } | null>(null);
+  const [refundNotice, setRefundNotice] = useState<string | null>(null);
+  const [needSignIn, setNeedSignIn] = useState(false);
+  const [lastReturn, setLastReturn] = useState<{ cents: number; note: string } | null>(null);
+  const remainingCents = Math.max(0, order.totalCents - order.refundedCents);
+  const canRefund = !!refunds?.enabled && !!refunds.canRefund && remainingCents > 0;
+  const limits = refunds?.limits;
+  const openRefund = (cents = remainingCents, reason = '', note = '') => {
+    setRefundNotice(null);
+    setNeedSignIn(false);
+    setProblem(null);
+    setRefunding({ id: newRefundId(), amount: (cents / 100).toFixed(2), reason, note, reviewing: false });
+  };
+  const refundCents = refunding && /^\d+(\.\d{1,2})?$/.test(refunding.amount.trim()) ? Math.round(parseFloat(refunding.amount) * 100) : 0;
+  const amountProblem =
+    !refunding || !limits
+      ? null
+      : refundCents <= 0
+        ? 'Enter an amount, such as 20 or 19.50.'
+        : refundCents > remainingCents
+          ? `That's more than is left to refund (${formatPrice(remainingCents)}).`
+          : refundCents > limits.maxCents
+            ? `Over ${formatPrice(limits.maxCents)}: make this refund in Stripe’s dashboard.`
+            : null;
+  const needsApproval = !!limits && refundCents > limits.directMaxCents;
+
+  const submitRefund = async () => {
+    if (!refunding || !limits) return;
+    setBusy(true);
+    setProblem(null);
+    const { response } = await fetchWithSession(`/api/shop/admin/orders/${order.number}/refunds`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: refunding.id, amountCents: refundCents, reason: refunding.reason, note: refunding.note.trim() }),
+    });
+    const body = (await response.json().catch(() => ({}))) as { status?: string; error?: string; message?: string };
+    setBusy(false);
+    if (response.ok && (body.status === 'sent' || body.status === 'requested')) {
+      setRefunding(null);
+      setNeedSignIn(false);
+      setLastReturn(null);
+      setRefundNotice(
+        body.status === 'sent'
+          ? `Refund of ${formatPrice(refundCents)} sent. Stripe confirms it in a moment, then the order's refunded total updates.`
+          : `Request for ${formatPrice(refundCents)} saved, waiting for the other refund admin to approve it.`
+      );
+      onRefunded();
+    } else if (body.error === 'sign_in_again') setNeedSignIn(true);
+    else setProblem(refundProblem(body.error, body.message, limits));
+  };
+
   const saveReturn = async () => {
     setBusy(true);
     setProblem(null);
@@ -85,6 +197,11 @@ function OrderPanel({ order, onChanged, onPrint }: { order: OrderDetail; onChang
     const body = (await response.json().catch(() => ({}))) as { order?: OrderDetail; error?: string };
     setBusy(false);
     if (response.ok && body.order) {
+      const returned = order.items.filter((i) => (back[i.sku]?.quantity ?? 0) > 0);
+      setLastReturn({
+        cents: returned.reduce((n, i) => n + i.priceCents * back[i.sku].quantity, 0),
+        note: `Returned: ${returned.map((i) => `${itemLabel(i)} × ${back[i.sku].quantity}`).join(', ')}`,
+      });
       setReturning(false);
       setBack({});
       onChanged(body.order);
@@ -264,16 +381,219 @@ function OrderPanel({ order, onChanged, onPrint }: { order: OrderDetail; onChang
             </button>
           )
         )}
+        {canRefund && !refunding && !returning && lastReturn && lastReturn.cents > 0 && (
+          <button
+            onClick={() => openRefund(Math.min(lastReturn.cents, remainingCents), 'returned', lastReturn.note)}
+            className="inline-flex items-center gap-1.5 py-2.5 px-5 rounded-full bg-[#71608E] text-white text-[14px] font-sans font-semibold hover:bg-[#8A79A5] cursor-pointer"
+          >
+            <BadgeDollarSign className="w-4 h-4" aria-hidden="true" />
+            Refund these items ({formatPrice(Math.min(lastReturn.cents, remainingCents))})
+          </button>
+        )}
+        {canRefund && !refunding && !returning && (
+          <button
+            onClick={() => openRefund()}
+            className="inline-flex items-center gap-1.5 py-2.5 px-5 rounded-full border border-stone-200 bg-white/80 text-[14px] font-sans text-stone-700 hover:border-[#8A79A5] cursor-pointer"
+          >
+            <BadgeDollarSign className="w-4 h-4" aria-hidden="true" />
+            Refund
+          </button>
+        )}
         <button onClick={onPrint} className="inline-flex items-center gap-1.5 py-2.5 px-5 rounded-full border border-stone-200 bg-white/80 text-[14px] font-sans text-stone-700 hover:border-[#8A79A5] cursor-pointer">
           <Printer className="w-4 h-4" aria-hidden="true" />
           Print packing slip
         </button>
       </div>
+      {refunding && limits && (
+        <div className="rounded-2xl border border-stone-200 bg-white/70 p-4 space-y-3">
+          {!refunding.reviewing ? (
+            <>
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="space-y-1">
+                  <span className="block text-[12px] font-sans text-stone-500">Amount ($)</span>
+                  <input
+                    aria-label="Refund amount"
+                    inputMode="decimal"
+                    value={refunding.amount}
+                    onChange={(e) => setRefunding({ ...refunding, amount: e.target.value })}
+                    className="w-28 rounded-xl border border-stone-200 bg-white/80 px-3 py-2 text-[14px] font-sans"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block text-[12px] font-sans text-stone-500">Reason</span>
+                  <select
+                    aria-label="Reason"
+                    value={refunding.reason}
+                    onChange={(e) => setRefunding({ ...refunding, reason: e.target.value })}
+                    className="rounded-xl border border-stone-200 bg-white/80 px-3 py-2 text-[14px] font-sans"
+                  >
+                    <option value="">Choose…</option>
+                    {Object.entries(REFUND_REASON_LABEL).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1 flex-1 min-w-[200px]">
+                  <span className="block text-[12px] font-sans text-stone-500">Note</span>
+                  <input
+                    aria-label="Note"
+                    maxLength={300}
+                    value={refunding.note}
+                    onChange={(e) => setRefunding({ ...refunding, note: e.target.value })}
+                    className="w-full rounded-xl border border-stone-200 bg-white/80 px-3 py-2 text-[14px] font-sans"
+                  />
+                </label>
+              </div>
+              <p className="text-[12.5px] font-sans text-stone-500">
+                {formatPrice(remainingCents)} left to refund. Up to {formatPrice(limits.directMaxCents)} is sent straight away; up to {formatPrice(limits.maxCents)} needs the other refund admin’s approval.
+              </p>
+              {amountProblem && <p className="text-[13px] font-sans text-[#7E4F41]">{amountProblem}</p>}
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setRefunding({ ...refunding, reviewing: true })}
+                  disabled={!!amountProblem || !refunding.reason || !refunding.note.trim()}
+                  className="py-2.5 px-5 rounded-full bg-[#71608E] text-white text-[14px] font-sans font-semibold hover:bg-[#8A79A5] cursor-pointer disabled:bg-stone-300 disabled:cursor-not-allowed"
+                >
+                  Review refund
+                </button>
+                <button onClick={() => setRefunding(null)} className="py-2.5 px-4 rounded-full text-[14px] font-sans text-stone-600 hover:text-stone-800 cursor-pointer">
+                  Cancel
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-[14px] font-sans text-stone-700">
+                Refund {formatPrice(refundCents)} to {order.email}, for {REFUND_REASON_LABEL[refunding.reason]?.toLowerCase()}: {refunding.note.trim()}. Already refunded:{' '}
+                {formatPrice(order.refundedCents)}. Refunds can’t be undone.
+                {needsApproval && ` Over ${formatPrice(limits.directMaxCents)}, so the other refund admin approves it before it’s sent.`}
+              </p>
+              {needSignIn && (
+                <div className="space-y-2">
+                  <p className="text-[13.5px] font-sans text-[#7E4F41]">
+                    For safety, refunds need a sign-in from the last {limits.signInMinutes} minutes. Sign in again, then press the button again.
+                  </p>
+                  {signIn}
+                </div>
+              )}
+              <div className="flex gap-2">
+                <button
+                  onClick={submitRefund}
+                  disabled={busy}
+                  className="py-2.5 px-5 rounded-full bg-[#7E4F41] text-white text-[14px] font-sans font-semibold hover:bg-[#6A4135] cursor-pointer disabled:bg-stone-300"
+                >
+                  {needsApproval ? `Request approval for ${formatPrice(refundCents)}` : `Refund ${formatPrice(refundCents)}`}
+                </button>
+                <button onClick={() => setRefunding({ ...refunding, reviewing: false })} className="py-2.5 px-4 rounded-full text-[14px] font-sans text-stone-600 hover:text-stone-800 cursor-pointer">
+                  Back
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {refundNotice && (
+        <p role="status" className="text-[13.5px] font-sans text-stone-700">
+          {refundNotice}
+        </p>
+      )}
       {problem && (
         <p role="alert" className="text-[13.5px] font-sans font-semibold text-[#7E4F41]">
           {problem}
         </p>
       )}
+    </section>
+  );
+}
+
+// Refunds across the shop (KAN-59): today's total, requests waiting for the
+// other admin, and the last 7 days' refunds, flagging any with no return.
+function RefundsPanel({ info, signIn, onChanged }: { info: RefundsInfo; signIn: React.ReactNode; onChanged: () => void }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const [needSignIn, setNeedSignIn] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const approve = async (r: RefundRow) => {
+    setBusy(r.id);
+    setProblem(null);
+    const { response } = await fetchWithSession(`/api/shop/admin/refunds/${r.id}/approve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const body = (await response.json().catch(() => ({}))) as { error?: string; message?: string };
+    setBusy(null);
+    if (response.ok) {
+      setNeedSignIn(false);
+      onChanged();
+    } else if (body.error === 'sign_in_again') setNeedSignIn(true);
+    else setProblem(refundProblem(body.error, body.message, info.limits));
+  };
+  const by = (who: string) => (who === 'stripe' ? 'in Stripe’s dashboard' : `by ${who}`);
+  return (
+    <section aria-label="Refunds" className="bg-white/70 border border-white rounded-[20px] px-4 sm:px-5 py-4 space-y-3">
+      <h2 className="flex items-center gap-1.5 text-xs text-stone-500 uppercase font-mono tracking-wider font-bold">
+        <BadgeDollarSign className="w-3.5 h-3.5" aria-hidden="true" /> Refunds
+      </h2>
+      <p className="text-[13.5px] font-sans text-stone-600">
+        {formatPrice(info.todayCents)} of {formatPrice(info.limits.dailyCents)} refunded today from this page.
+        {!info.enabled && ' Refunds from this page are off right now: use Stripe’s dashboard.'}
+      </p>
+      {info.pending.length > 0 && (
+        <div className="space-y-1.5">
+          <h3 className="text-[12px] font-sans font-semibold text-stone-500">Waiting for approval</h3>
+          <ul className="space-y-1.5">
+            {info.pending.map((r) => (
+              <li key={r.id} aria-label={`${r.number} ${formatPrice(r.amountCents)} requested by ${r.requestedBy}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px] font-sans text-stone-700">
+                <span className="font-mono font-bold">{r.number}</span>
+                <span className="font-semibold">{formatPrice(r.amountCents)}</span>
+                <span className="text-stone-500">
+                  {REFUND_REASON_LABEL[r.reason] ?? r.reason}: {r.note} · asked by {r.requestedBy}
+                </span>
+                {info.canRefund && info.enabled && r.requestedBy !== info.you ? (
+                  <button
+                    onClick={() => approve(r)}
+                    disabled={busy === r.id}
+                    className="ml-auto py-1.5 px-4 rounded-full bg-[#7E4F41] text-white text-[13px] font-sans font-semibold hover:bg-[#6A4135] cursor-pointer disabled:bg-stone-300"
+                  >
+                    Approve
+                  </button>
+                ) : (
+                  <span className="ml-auto text-[12.5px] text-stone-400">{r.requestedBy === info.you ? 'Waiting for the other refund admin' : 'Waiting for a refund admin'}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {needSignIn && (
+        <div className="space-y-2">
+          <p className="text-[13.5px] font-sans text-[#7E4F41]">For safety, approving needs a sign-in from the last {info.limits.signInMinutes} minutes. Sign in again, then approve again.</p>
+          {signIn}
+        </div>
+      )}
+      {problem && (
+        <p role="alert" className="text-[13.5px] font-sans font-semibold text-[#7E4F41]">
+          {problem}
+        </p>
+      )}
+      <div className="space-y-1.5">
+        <h3 className="text-[12px] font-sans font-semibold text-stone-500">Last 7 days</h3>
+        {info.week.length === 0 ? (
+          <p className="text-[13.5px] font-sans text-stone-500">No refunds.</p>
+        ) : (
+          <ul className="space-y-1">
+            {info.week.map((w, i) => (
+              <li key={i} className="flex flex-wrap items-center gap-x-3 text-[13.5px] font-sans text-stone-700">
+                <span className="font-mono font-bold">{w.number}</span>
+                <span className="font-semibold">{formatPrice(w.amountCents)}</span>
+                <span className="text-stone-500">
+                  {when(w.at)}, {by(w.by)}
+                  {w.reason ? ` · ${REFUND_REASON_LABEL[w.reason] ?? w.reason}` : ''}
+                </span>
+                {!w.hasReturn && <span className="text-[12px] font-mono uppercase tracking-wider font-bold text-[#7E4F41]">No return recorded</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }
@@ -323,6 +643,8 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
   const [slip, setSlip] = useState<OrderDetail | null>(null);
   const [low, setLow] = useState<LowStockRow[] | null>(null);
   const [stockCheck, setStockCheck] = useState(0);
+  const [refunds, setRefunds] = useState<RefundsInfo | null>(null);
+  const [refundCheck, setRefundCheck] = useState(0);
   const signedIn = auth.status === 'user';
 
   const load = useCallback(async () => {
@@ -350,6 +672,23 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
       .then((body: { variants: LowStockRow[] } | null) => body && setLow(body.variants))
       .catch(() => {});
   }, [signedIn, stockCheck]);
+
+  useEffect(() => {
+    if (!signedIn) return;
+    get('/api/shop/admin/refunds')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: RefundsInfo | null) => body && setRefunds(body))
+      .catch(() => {});
+  }, [signedIn, refundCheck]);
+
+  // After a refund, the order's history and the refunds panel change.
+  const refreshRefunds = async () => {
+    setRefundCheck((n) => n + 1);
+    if (open) {
+      const res = await get(`/api/shop/admin/orders/${open.number}`);
+      if (res.ok) setOpen(((await res.json()) as { order: OrderDetail }).order);
+    }
+  };
 
   // Print once the slip is on the page.
   useEffect(() => {
@@ -425,6 +764,8 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
         </label>
       </div>
 
+      {refunds && <RefundsPanel info={refunds} signIn={signIn} onChanged={() => void refreshRefunds().then(() => load().catch(() => {}))} />}
+
       {failed && <p className="text-[14px] font-sans text-stone-500">The orders couldn't be loaded just now.</p>}
       {orders && orders.length === 0 && <p className="text-[14px] font-sans text-stone-500">No orders here.</p>}
 
@@ -455,6 +796,9 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
                     setStockCheck((n) => n + 1); // a return may have put stock back
                   }}
                   onPrint={() => setSlip({ ...open })}
+                  refunds={refunds}
+                  signIn={signIn}
+                  onRefunded={() => void refreshRefunds()}
                 />
               )}
             </li>
