@@ -99,7 +99,7 @@ describe('tracking links', () => {
 });
 
 describe('/api/shop/admin', () => {
-  const paths = ['/api/shop/admin/orders', '/api/shop/admin/orders/PV-1001', '/api/shop/admin/low-stock'];
+  const paths = ['/api/shop/admin/orders', '/api/shop/admin/orders/PV-1001', '/api/shop/admin/low-stock', '/api/shop/admin/me'];
 
   it('turns away guests and signed-in people who aren’t admins', async () => {
     const { app } = appWith();
@@ -108,6 +108,14 @@ describe('/api/shop/admin', () => {
       expect((await request(app).get(path).set('Authorization', 'someone@example.com')).status, path).toBe(403);
     }
     expect((await request(app).post('/api/shop/admin/orders/PV-1001/ship').set('Authorization', 'someone@example.com').send({ carrier: 'USPS', tracking: '9400' })).status).toBe(403);
+  });
+
+  // KAN-58: the app asks this to decide whether to show the Shop orders link.
+  it('tells an admin they are one, without caching the answer', async () => {
+    const { app } = appWith();
+    const res = await request(app).get('/api/shop/admin/me').set('Authorization', ADMIN);
+    expect([res.status, res.body]).toEqual([200, { admin: true }]);
+    expect(res.headers['cache-control']).toMatch(/no-store/);
   });
 
   it('lists orders newest first, filtered by status and search', async () => {

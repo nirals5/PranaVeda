@@ -485,7 +485,7 @@ The Shop Library workbook is the source of truth, like the Food and Practice Lib
 
 #### Admin orders page (KAN-52, KAN-53)
 
-`/admin/orders` is for the people in `SHOP_ADMIN_EMAILS`. It opens on all orders, with tabs for To ship, Needs attention, Shipped and Refunded, and search by order number, email or name.
+`/admin/orders` is for the people in `SHOP_ADMIN_EMAILS`. They reach it from the **Shop orders** row on their Profile screen, which only admins see: the app asks `GET /api/shop/admin/me`, so the admin list never reaches the browser (KAN-58). The page has a **Back to PranaVeda** link. It opens on all orders, with tabs for To ship, Needs attention, Shipped and Refunded, and search by order number, email or name.
 
 - **Mark shipped** records the carrier and tracking number. USPS, UPS and FedEx tracking numbers become links.
 - **Print packing slip** prints the items and address, without prices.
