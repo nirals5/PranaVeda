@@ -83,6 +83,51 @@ describe('the seeded Shop Library', () => {
     ]);
   });
 
+  it('makes options from sizes or colours listed on a simple product', () => {
+    // skido2.com lists sizes on some products without setting them up as
+    // options; each size still needs to be choosable.
+    const karma = product({
+      id: 4310,
+      name: 'T-Shirt Karma',
+      slug: 't-shirt-karma',
+      sku: 'TEE-KARMA',
+      prices: prices('24'),
+      categories: [{ name: 'CLOTHES' }],
+      attributes: [
+        { name: 'Size', has_variations: true, terms: ['2XL', '3XL', 'L', 'M', 'S', 'XL'].map((n) => ({ name: n, slug: n.toLowerCase() })) },
+        { name: 'Colour', has_variations: true, terms: [{ name: 'Black', slug: 'black' }] },
+        { name: 'Material', has_variations: false, terms: [{ name: 'Cotton', slug: 'cotton' }, { name: 'Linen', slug: 'linen' }] },
+      ],
+    });
+    const rows = tab('Variants', seed([karma]));
+    expect(rows.map((r) => [r.sku, r.option, r.price, r.supplier_sku])).toEqual([
+      ['PV-4310-s', 'S', '24', 'TEE-KARMA'],
+      ['PV-4310-m', 'M', '24', 'TEE-KARMA'],
+      ['PV-4310-l', 'L', '24', 'TEE-KARMA'],
+      ['PV-4310-xl', 'XL', '24', 'TEE-KARMA'],
+      ['PV-4310-2xl', '2XL', '24', 'TEE-KARMA'],
+      ['PV-4310-3xl', '3XL', '24', 'TEE-KARMA'],
+    ]);
+    expect(seed([karma]).review.some((r) => r.product_id === 't-shirt-karma' && r.issue.includes('6 options'))).toBe(true);
+  });
+
+  it('makes one option per combination when two lists have choices', () => {
+    const bag = product({
+      id: 77,
+      slug: 'travel-bag',
+      attributes: [
+        { name: 'Colour', has_variations: true, terms: [{ name: 'Bottle Green', slug: 'bottle-green' }, { name: 'Grey', slug: 'grey' }] },
+        { name: 'Size', has_variations: true, terms: [{ name: 'S', slug: 's' }, { name: 'L', slug: 'l' }] },
+      ],
+    });
+    expect(tab('Variants', seed([bag])).map((r) => [r.sku, r.option])).toEqual([
+      ['PV-77-bottle-green-s', 'Bottle Green / S'],
+      ['PV-77-bottle-green-l', 'Bottle Green / L'],
+      ['PV-77-grey-s', 'Grey / S'],
+      ['PV-77-grey-l', 'Grey / L'],
+    ]);
+  });
+
   it('keeps a sale as price and crossed-out price', () => {
     const rows = tab('Variants', seed([product({ prices: prices('2376', '2640') })]));
     expect(rows[0]).toMatchObject({ price: '2376', compare_at_price: '2640' });

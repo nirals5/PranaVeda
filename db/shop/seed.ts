@@ -28,7 +28,8 @@ export interface StoreProduct {
   prices: StorePrices;
   images: { src: string; alt: string }[];
   categories: { name: string }[];
-  attributes: { name: string; terms: { name: string; slug: string }[] }[];
+  // has_variations: the list is something to choose from (Size, Colour), not a fact (Material).
+  attributes: { name: string; has_variations?: boolean; terms: { name: string; slug: string }[] }[];
   variations: { id: number; attributes: { name: string; value: string }[] }[];
 }
 
@@ -91,6 +92,34 @@ const STORE_CATEGORIES: Record<string, CategoryId> = {
   'daily ayur kit': 'ayurveda',
 };
 const PRIORITY: CategoryId[] = ['ayurveda', 'clothes', 'accessories', 'bags'];
+
+// Clothing sizes in wearing order; skido2.com lists them alphabetically
+// (and sometimes as 2L / 3L for 2XL / 3XL).
+const SIZE_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', '2XL', '2L', 'XXL', '3XL', '3L', 'XXXL', '4XL'];
+const sizeRank = (name: string) => {
+  const i = SIZE_ORDER.indexOf(name.trim().toUpperCase());
+  return i < 0 ? SIZE_ORDER.length : i;
+};
+
+// Lists on a product without real options that are still choices: two or
+// more terms, marked as variations. One option per combination, in order.
+function listedChoices(p: StoreProduct): { label: string; key: string }[] {
+  const lists = p.attributes
+    .filter((a) => a.has_variations && a.terms.length > 1)
+    .map((a) => [...a.terms].sort((x, y) => sizeRank(decodeEntities(x.name)) - sizeRank(decodeEntities(y.name))));
+  if (!lists.length) return [];
+  return lists.reduce<{ label: string; key: string }[]>(
+    (combos, terms) =>
+      combos.flatMap((c) =>
+        terms.map((t) => {
+          const name = decodeEntities(t.name).trim();
+          const slug = productId(t.slug || name);
+          return { label: c.label ? `${c.label} / ${name}` : name, key: c.key ? `${c.key}-${slug}` : slug };
+        })
+      ),
+    [{ label: '', key: '' }]
+  );
+}
 
 const NAMED: Record<string, string> = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’',
@@ -187,7 +216,13 @@ export function buildSeed(products: StoreProduct[], variations: Record<number, S
         variant(`PV-${v.id}`, option, detail.sku, detail.prices);
       }
     } else {
-      variant(`PV-${p.id}`, '', p.sku, p.prices);
+      const choices = listedChoices(p);
+      if (choices.length) {
+        for (const c of choices) variant(`PV-${p.id}-${c.key}`, c.label, p.sku, p.prices);
+        review.push({ product_id: id, issue: `skido2.com lists choices without setting them up as options; made ${choices.length} options at the same price.` });
+      } else {
+        variant(`PV-${p.id}`, '', p.sku, p.prices);
+      }
     }
 
     if (p.images.length > MAX_PHOTOS) review.push({ product_id: id, issue: `Kept the first ${MAX_PHOTOS} of ${p.images.length} photos.` });
