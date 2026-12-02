@@ -5,7 +5,8 @@ import { authenticate, first } from './auth.js';
 import { isSameOrigin } from './http.js';
 import { getUser } from './users.js';
 import { MAX_LINES, MAX_QUANTITY } from './cartLines.js';
-import { logNotifier, type ShopNotifier } from './shopNotify.js';
+import { defaultNotifier } from './shopEmail.js';
+import type { ShopNotifier } from './shopNotify.js';
 
 // Checkout (KAN-50): Stripe's hosted payment page, and turning a payment into
 // an order.
@@ -73,7 +74,7 @@ export interface CheckoutStore {
   attachSession(checkoutId: string, sessionId: string): Promise<void>;
   release(checkoutId: string): Promise<void>;
   // Makes the order once per Stripe event; null if that event was already handled.
-  complete(eventId: string, checkoutId: string, order: OrderDetails): Promise<{ number: string; checkoutId: string } | null>;
+  complete(eventId: string, checkoutId: string, order: OrderDetails): Promise<CompletedOrder | null>;
   orderForSession(sessionId: string): Promise<{ number: string; totalCents: number; email: string } | null>;
   // KAN-53. Both act once per Stripe event and return null when the event was
   // already handled or the payment isn't a shop order. refundedCents is the
@@ -89,6 +90,14 @@ export interface RefundResult {
   refundedCents: number; // all refunds so far
   amountCents: number; // what this event added
   full: boolean;
+}
+
+export interface CompletedOrder {
+  number: string;
+  checkoutId: string;
+  // For the store's new-order alert (KAN-51).
+  status?: 'paid' | 'needs_attention';
+  items?: { name: string; option: string | null; priceCents: number; quantity: number }[];
 }
 
 export interface StripeGateway {
@@ -230,7 +239,7 @@ export function registerCheckoutRoutes(app: Express, deps: CheckoutDeps) {
   const stripe = deps.stripe ?? liveGateway;
   const userOf = deps.userOf ?? optionalUser;
   const now = deps.now ?? Date.now;
-  const notify = deps.notify ?? logNotifier;
+  const notify = deps.notify ?? defaultNotifier;
   // A message that can't be sent mustn't fail the webhook: the change is
   // already recorded, and Stripe's retry would be skipped as a repeat.
   const tell = (send: () => Promise<void>) =>
@@ -287,8 +296,26 @@ export function registerCheckoutRoutes(app: Express, deps: CheckoutDeps) {
         const session = event.data.object as Stripe.Checkout.Session;
         const checkoutId = session.metadata?.checkout ?? session.client_reference_id;
         if (session.payment_status === 'paid' && checkoutId) {
-          const made = await store.complete(event.id, checkoutId, orderFromSession(session));
-          if (made) console.log(`[shop] order ${made.number} from ${session.id}`);
+          const order = orderFromSession(session);
+          const made = await store.complete(event.id, checkoutId, order);
+          if (made) {
+            console.log(`[shop] order ${made.number} from ${session.id}`);
+            // The store hears about it once: a repeated event makes no order.
+            await tell(() =>
+              notify.orderPlaced({
+                number: made.number,
+                status: made.status ?? 'paid',
+                email: order.email,
+                shippingName: order.shippingName,
+                shippingAddress: order.shippingAddress,
+                items: made.items ?? [],
+                subtotalCents: order.subtotalCents,
+                shippingCents: order.shippingCents,
+                taxCents: order.taxCents,
+                totalCents: order.totalCents,
+              })
+            );
+          }
         }
       } else if (event.type === 'checkout.session.expired') {
         const session = event.data.object as Stripe.Checkout.Session;

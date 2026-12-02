@@ -6,7 +6,8 @@ import { getDb, schema } from './db.js';
 import { isSameOrigin, requireUser } from './http.js';
 import { limitRequest } from './rateLimit.js';
 import { isAdmin } from './shopAdmin.js';
-import { logNotifier, type ShopNotifier } from './shopNotify.js';
+import { defaultNotifier } from './shopEmail.js';
+import type { ShopNotifier } from './shopNotify.js';
 
 // Refunds from the admin orders page (KAN-59). Stripe's dashboard still works
 // for anything these limits don't allow. The money only ever goes back to the
@@ -179,7 +180,7 @@ export function registerRefundRoutes(app: Express, deps: RefundDeps) {
   const { store } = deps;
   const userOf = deps.userOf ?? requireUser;
   const signedInAt = deps.signedInAt ?? sessionSignedInAt;
-  const notify = deps.notify ?? logNotifier;
+  const notify = deps.notify ?? defaultNotifier;
   const now = deps.now ?? (() => new Date());
   const limits = deps.limits ?? REFUND_LIMITS;
   const gateway = () => (deps.gateway === undefined ? liveGateway() : deps.gateway);

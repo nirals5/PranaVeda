@@ -460,6 +460,9 @@ Until at least one product is live, the Shop tab keeps showing the embedded SkiD
 | `SHOP_REFUND_ADMINS` | Comma-separated emails, from the admins, that can refund and approve refunds on `/admin/orders` (KAN-59). Personal accounts only, so the history shows who refunded. |
 | `STRIPE_REFUND_KEY` | A restricted Stripe key allowed only to make refunds (Refunds: Write), used for refunds from the admin page. Without it, refunds are made in Stripe's dashboard. It can be revoked without touching checkout. |
 | `SHOP_REFUNDS` | Set to `off` to stop refunds from the admin page straight away; Stripe's dashboard still works. |
+| `CLOUDFLARE_EMAIL_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Store alerts by email (KAN-51) through Cloudflare Email Sending: an API token with only **Email Sending: Edit**, and the Cloudflare account pranaveda.app is on. Without them, alerts are only logged. |
+| `SHOP_ALERT_EMAILS` | Who gets the store alerts, comma-separated. On Cloudflare's free plan each must be a verified destination address in Email Routing. |
+| `SHOP_EMAIL_FROM`, `SHOP_EMAIL_REPLY_TO` | Optional. The alerts' sender (default `orders@pranaveda.app`) and reply-to (default `info@pranaveda.app`). |
 | `SHOP_MEDIA_BASE` | Local preview only: `/shop-media/` serves product photos from `shop-seed/photos` before they're uploaded to `media.pranaveda.app`. |
 
 #### Products: the Shop Library workbook (KAN-39, KAN-48)
@@ -508,7 +511,7 @@ Signed in, the Profile screen has a **My orders** panel (`src/components/MyOrder
 
 - `charge.refunded`: a full refund marks the order Refunded. A partial refund records the amount and leaves the status as it was. Stripe sends the running total, so several partial refunds add up correctly.
 - `charge.dispute.created`: marks the order Needs attention and alerts the store. Respond to the dispute in Stripe's dashboard.
-- The buyer's refund email and the store's dispute alert go through `api/_lib/shopNotify.ts`. **They only go to the server log until KAN-51 adds email.**
+- The store's dispute alert is emailed (see Emails below). The buyer's refund notice comes from Stripe's own refund receipt.
 
 **Refunds from the admin page (KAN-59).** Admins on `SHOP_REFUND_ADMINS` can also refund from an order, so a return can be handled in one place (`api/_lib/shopRefunds.ts`). The money only ever goes back to the card or wallet the buyer paid with; the safeguards are against refunds that shouldn't happen:
 
@@ -522,9 +525,19 @@ Signed in, the Profile screen has a **My orders** panel (`src/components/MyOrder
 - Making or approving a refund needs a sign-in from the last 15 minutes (the session's start, which a token refresh doesn't change); otherwise the page asks the admin to sign in again.
 - A reason (returned, damaged, cancelled or goodwill) and a note on every refund. A returned-items refund needs Return received first; after Return received, the order offers **Refund these items** with the amount filled in.
 - Each refund attempt has an id from the browser, which is also Stripe's idempotency key, so pressing again after a timeout can't refund twice. The daily cap and approvals are decided inside one locked transaction, so two admins at once can't slip past it.
-- Every refund and request alerts the admins (the server log until KAN-51), and the order's history records who, how much and why. The **Refunds** panel on the page shows today's total, requests waiting for approval, and the last 7 days' refunds, flagging any with no return recorded.
+- Every refund and request alerts the admins by email (KAN-51), and the order's history records who, how much and why. The **Refunds** panel on the page shows today's total, requests waiting for approval, and the last 7 days' refunds, flagging any with no return recorded.
 - Stripe's webhook still sets the order's refunded total. When it reports a refund already recorded from the admin page, it marks it confirmed instead of adding a second history entry.
 - The limits are `REFUND_LIMITS` in `api/_lib/shopRefunds.ts`. Routes: `POST /api/shop/admin/orders/:number/refunds`, `POST /api/shop/admin/refunds/:id/approve` and `GET /api/shop/admin/refunds`, rate-limited (`RATE_LIMIT_REFUND`, 5 a minute and 50 a day by default) and same-site only.
+
+#### Emails (KAN-51)
+
+Kept free for now, so it adds no paid service:
+
+- **Buyers** get **Stripe's own receipts** for payments and refunds. Turn them on in Stripe → Settings → Customer emails (in the sandbox and in live mode). Signed-in buyers also see tracking under You → My orders.
+- **The store** gets email alerts through **Cloudflare Email Sending** (`api/_lib/shopEmail.ts`), sent from `orders@pranaveda.app` with replies to info@. The alerts cover each new order (number, buyer, items, totals, address and a link to `/admin/orders`), paid orders whose stock had run out, disputes, and refund requests and refunds from the admin page. Each has HTML and a text version, with names and addresses always shown as text.
+- On Cloudflare's free plan, Email Sending delivers only to **verified destination addresses** (Email Routing → Destination addresses), which is why it's used for store alerts only. Emailing customers (shipping emails, for example) needs Cloudflare's Workers Paid plan; the same code would then send to them.
+- Sending never holds up or undoes an order. A failed send is retried twice (after half a second, then two seconds) and then logged. A repeated Stripe event makes no new order, so it sends no new alert.
+- DNS: pranaveda.app is onboarded in Email Sending, with its records on the `cf-bounce` subdomain, so info@ forwarding is unaffected. DMARC is `p=none`, with reports to info@pranaveda.app.
 
 #### Trying it locally with Stripe test mode
 
