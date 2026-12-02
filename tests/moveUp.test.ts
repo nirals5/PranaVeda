@@ -14,7 +14,9 @@ import { SECRET_A, useSecrets } from './helpers.js';
 // After G2: when someone signed in has practised steadily, Amrita may offer —
 // once, at most every OFFER_GAP_DAYS — to move their experience up.
 
-const TODAY = '2026-10-24';
+// Today's real date: the chat accepts a client's date only within a day of the
+// server's, so a fixed date stops working once the calendar moves past it.
+const TODAY = new Date().toISOString().slice(0, 10);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ago = (days: number) => new Date(Date.parse(`${TODAY}T00:00:00Z`) - days * DAY_MS).toISOString().slice(0, 10);
 // `perWeek` practices in each of the last `weeks` weeks.
