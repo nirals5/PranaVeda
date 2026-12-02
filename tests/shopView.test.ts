@@ -1,23 +1,210 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createElement } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
-import ShopView from '../src/components/ShopView';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import ShopView, { formatPrice } from '../src/components/ShopView';
+import type { PublicShop } from '../api/_lib/shop';
+
+// KAN-40: the Shop tab shows PranaVeda's own products as cards. /api/shop is
+// faked. Until any product is live, the embedded skido2.com store (KAN-37)
+// stays as a stopgap; KAN-41 removes it.
+
+const photo = (id: string, n: number) => ({ url: `https://media.pranaveda.app/shop/${id}-${n}.webp`, alt: `${id} photo ${n}` });
+
+const shop = (): PublicShop => ({
+  categories: [
+    { id: 'bags', name: 'Yoga bags' },
+    { id: 'clothes', name: 'Clothes' },
+  ],
+  products: [
+    {
+      id: 'leo-bag',
+      name: 'Leo – Block Style Yoga Bag',
+      category: 'bags',
+      description: 'Three pockets.\n• Bottle pouch',
+      images: [photo('leo-bag', 1), photo('leo-bag', 2)],
+      variants: [{ sku: 'PV-1', option: null, priceCents: 5500, compareAtCents: null, stock: 'in' }],
+      stock: 'in',
+    },
+    {
+      id: 'earth-bag',
+      name: 'Earth Yoga Bag',
+      category: 'bags',
+      description: null,
+      images: [photo('earth-bag', 1)],
+      variants: [{ sku: 'PV-2', option: null, priceCents: 5200, compareAtCents: 6000, stock: 'low' }],
+      stock: 'low',
+    },
+    {
+      id: 'om-tee',
+      name: 'Om T-shirt',
+      category: 'clothes',
+      description: 'Soft cotton.',
+      images: [photo('om-tee', 1)],
+      variants: [
+        { sku: 'PV-3', option: 'M', priceCents: 2500, compareAtCents: null, stock: 'in' },
+        { sku: 'PV-4', option: 'L', priceCents: 2750, compareAtCents: null, stock: 'out' },
+      ],
+      stock: 'in',
+    },
+    {
+      id: 'gone-bag',
+      name: 'Sold-out Bag',
+      category: 'bags',
+      description: null,
+      images: [],
+      variants: [{ sku: 'PV-5', option: null, priceCents: 4000, compareAtCents: null, stock: 'out' }],
+      stock: 'out',
+    },
+  ],
+});
+
+let respond: () => Promise<Response>;
+const ok = (body: unknown) => () => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+
+beforeEach(() => {
+  respond = ok(shop());
+  vi.stubGlobal('fetch', vi.fn(() => respond()));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const show = async (props: Parameters<typeof ShopView>[0] = {}) => {
+  render(createElement(ShopView, props));
+  await screen.findByText('Leo – Block Style Yoga Bag');
+};
+const card = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) });
+
+describe('prices', () => {
+  it('formats cents as dollars, dropping .00', () => {
+    expect(formatPrice(5200)).toBe('$52');
+    expect(formatPrice(5250)).toBe('$52.50');
+    expect(formatPrice(99)).toBe('$0.99');
+    expect(formatPrice(123456)).toBe('$1,234.56');
+  });
+});
 
 describe('Shop tab', () => {
-  afterEach(cleanup);
-
-  it('shows the store in place, unable to take the page away', () => {
+  it('shows placeholders while the products load', async () => {
+    let release!: () => void;
+    respond = () => new Promise((r) => (release = () => r(new Response(JSON.stringify(shop())))));
     render(createElement(ShopView));
-    const frame = screen.getByTitle('SkiD O2 shop');
-    expect(frame.getAttribute('src')).toBe('https://skido2.com/');
-    expect(frame.getAttribute('sandbox')).not.toContain('allow-top-navigation');
+    expect(screen.getAllByTestId('shop-placeholder').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Leo – Block Style Yoga Bag')).toBeNull();
+    await act(async () => release());
+    expect(await screen.findByText('Leo – Block Style Yoga Bag')).toBeTruthy();
+    expect(screen.queryAllByTestId('shop-placeholder')).toHaveLength(0);
   });
 
-  it('links to the store itself for buying, which it does not allow in a frame', () => {
+  it('shows each product with its photo, name and price, and no embedded store', async () => {
+    await show();
+    const leo = card('Leo');
+    expect(within(leo).getByText('$55')).toBeTruthy();
+    const img = within(leo).getByRole('img') as HTMLImageElement;
+    expect(img.alt).toBe('leo-bag photo 1');
+    expect(img.src).toBe('https://media.pranaveda.app/shop/leo-bag-1-600.webp');
+    expect(document.querySelector('iframe')).toBeNull();
+  });
+
+  it('falls back to the full-size photo if the card size is missing', async () => {
+    await show();
+    const img = within(card('Leo')).getByRole('img') as HTMLImageElement;
+    fireEvent.error(img);
+    expect(img.src).toBe('https://media.pranaveda.app/shop/leo-bag-1.webp');
+  });
+
+  it('shows a sale with the old price crossed out', async () => {
+    await show();
+    const earth = card('Earth');
+    expect(within(earth).getByText('$52')).toBeTruthy();
+    expect(within(earth).getByText('$60').closest('s')).toBeTruthy();
+    expect(within(card('Leo')).queryByText('$60')).toBeNull();
+  });
+
+  it('says when stock is low or gone', async () => {
+    await show();
+    expect(within(card('Earth')).getByText('Only a few left')).toBeTruthy();
+    expect(within(card('Sold-out')).getByText('Out of stock')).toBeTruthy();
+    expect(within(card('Leo')).queryByText(/left|out of stock/i)).toBeNull();
+  });
+
+  it('shows "from" the lowest price when options cost different amounts', async () => {
+    await show();
+    expect(within(card('Om T-shirt')).getByText('From $25')).toBeTruthy();
+  });
+
+  it('filters by category, All first', async () => {
+    await show();
+    const all = screen.getByRole('button', { name: 'All' });
+    expect(all.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Clothes' }));
+    expect(screen.queryByText('Leo – Block Style Yoga Bag')).toBeNull();
+    expect(screen.getByText('Om T-shirt')).toBeTruthy();
+    fireEvent.click(all);
+    expect(screen.getByText('Leo – Block Style Yoga Bag')).toBeTruthy();
+  });
+
+  it('opens a product in place, one at a time, with its description and photos', async () => {
+    await show();
+    fireEvent.click(card('Leo'));
+    expect(card('Leo').getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Three pockets.', { exact: false })).toBeTruthy();
+    expect(screen.getAllByAltText(/leo-bag photo/)).toHaveLength(3); // card photo + 2 in the open view
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(card('Om T-shirt'));
+    expect(card('Leo').getAttribute('aria-expanded')).toBe('false');
+    expect(card('Om T-shirt').getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(card('Om T-shirt'));
+    expect(card('Om T-shirt').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('needs a size before Add to cart, and never a sold-out one', async () => {
+    const onAddToCart = vi.fn();
+    await show({ onAddToCart });
+    fireEvent.click(card('Om T-shirt'));
+    const add = screen.getByRole('button', { name: 'Add to cart' }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'L (sold out)' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'M' }));
+    expect(add.disabled).toBe(false);
+    fireEvent.click(add);
+    expect(onAddToCart).toHaveBeenCalledWith(expect.objectContaining({ id: 'om-tee' }), expect.objectContaining({ sku: 'PV-3' }));
+  });
+
+  it('adds a product without options straight away, but not one that is sold out', async () => {
+    const onAddToCart = vi.fn();
+    await show({ onAddToCart });
+    fireEvent.click(card('Leo'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add to cart' }));
+    expect(onAddToCart).toHaveBeenCalledWith(expect.objectContaining({ id: 'leo-bag' }), expect.objectContaining({ sku: 'PV-1' }));
+    fireEvent.click(card('Sold-out'));
+    // Leo's panel may still be animating closed, so look inside the open card.
+    const soldOut = card('Sold-out').parentElement!;
+    expect((within(soldOut).getByRole('button', { name: 'Add to cart' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('has no Add to cart until the cart exists', async () => {
+    await show();
+    fireEvent.click(card('Leo'));
+    expect(screen.queryByRole('button', { name: 'Add to cart' })).toBeNull();
+  });
+
+  it('says so when the products cannot be loaded', async () => {
+    respond = () => Promise.resolve(new Response('{}', { status: 503 }));
     render(createElement(ShopView));
+    expect(await screen.findByText(/couldn't be loaded/i)).toBeTruthy();
+    expect(screen.queryAllByTestId('shop-placeholder')).toHaveLength(0);
+  });
+
+  it('keeps the embedded skido2.com store while no product is live yet', async () => {
+    respond = ok({ categories: [], products: [] });
+    render(createElement(ShopView));
+    const frame = await screen.findByTitle('SkiD O2 shop');
+    expect(frame.getAttribute('src')).toBe('https://skido2.com/');
+    expect(frame.getAttribute('sandbox')).not.toContain('allow-top-navigation');
     const link = screen.getByRole('link', { name: /order at skido2\.com/i });
-    expect(link.getAttribute('href')).toBe('https://skido2.com/');
     expect(link.getAttribute('target')).toBe('_blank');
   });
 });

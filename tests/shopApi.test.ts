@@ -93,6 +93,17 @@ describe('the public shop', () => {
     for (const secret of ['cost', 'supplier', 'SK-1', 'stockOnHand', '2200']) expect(json).not.toContain(secret);
   });
 
+  it('serves photos from a local folder only when SHOP_MEDIA_BASE is set (local preview)', () => {
+    const leo = () => publicShop(rows()).products[0].images[0].url;
+    expect(leo()).toBe('https://media.pranaveda.app/shop/leo-1.webp');
+    vi.stubEnv('SHOP_MEDIA_BASE', '/shop-media/');
+    try {
+      expect(leo()).toBe('/shop-media/shop/leo-1.webp');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('lists only categories that have something in them, in order', () => {
     expect(publicShop(rows()).categories).toEqual([
       { id: 'bags', name: 'Yoga bags' },
