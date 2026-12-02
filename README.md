@@ -457,6 +457,9 @@ Until at least one product is live, the Shop tab keeps showing the embedded SkiD
 | `STRIPE_SECRET_KEY` | Stripe's secret key: `sk_test_…` in `.env` for local work, the live key only in Vercel. Never in website code (a test checks this). |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret for `POST /api/shop/stripe-webhook`. Locally it comes from `stripe listen` (see below). In Vercel it comes from the webhook endpoint set up in Stripe's dashboard. Without it, the webhook answers 503. |
 | `SHOP_ADMIN_EMAILS` | Comma-separated emails that can open `/admin/orders`. Case and spaces don't matter. The person has to sign in to PranaVeda with that Google or Apple account. |
+| `SHOP_REFUND_ADMINS` | Comma-separated emails, from the admins, that can refund and approve refunds on `/admin/orders` (KAN-59). Personal accounts only, so the history shows who refunded. |
+| `STRIPE_REFUND_KEY` | A restricted Stripe key allowed only to make refunds (Refunds: Write), used for refunds from the admin page. Without it, refunds are made in Stripe's dashboard. It can be revoked without touching checkout. |
+| `SHOP_REFUNDS` | Set to `off` to stop refunds from the admin page straight away; Stripe's dashboard still works. |
 | `SHOP_MEDIA_BASE` | Local preview only: `/shop-media/` serves product photos from `shop-seed/photos` before they're uploaded to `media.pranaveda.app`. |
 
 #### Products: the Shop Library workbook (KAN-39, KAN-48)
@@ -507,6 +510,22 @@ Signed in, the Profile screen has a **My orders** panel (`src/components/MyOrder
 - `charge.dispute.created`: marks the order Needs attention and alerts the store. Respond to the dispute in Stripe's dashboard.
 - The buyer's refund email and the store's dispute alert go through `api/_lib/shopNotify.ts`. **They only go to the server log until KAN-51 adds email.**
 
+**Refunds from the admin page (KAN-59).** Admins on `SHOP_REFUND_ADMINS` can also refund from an order, so a return can be handled in one place (`api/_lib/shopRefunds.ts`). The money only ever goes back to the card or wallet the buyer paid with; the safeguards are against refunds that shouldn't happen:
+
+| Refund | What happens |
+|---|---|
+| $75 or less | Sent straight away |
+| Over $75, up to $150 | The other refund admin approves it on the page first; a request lasts 7 days |
+| Over $150, or over $300 in a day for all admin-page refunds together (Pacific time, approved ones included) | Refused; make it in Stripe's dashboard |
+
+- Orders from the last 90 days only, and never more than is left unrefunded, counting refunds already made or on their way.
+- Making or approving a refund needs a sign-in from the last 15 minutes (the session's start, which a token refresh doesn't change); otherwise the page asks the admin to sign in again.
+- A reason (returned, damaged, cancelled or goodwill) and a note on every refund. A returned-items refund needs Return received first; after Return received, the order offers **Refund these items** with the amount filled in.
+- Each refund attempt has an id from the browser, which is also Stripe's idempotency key, so pressing again after a timeout can't refund twice. The daily cap and approvals are decided inside one locked transaction, so two admins at once can't slip past it.
+- Every refund and request alerts the admins (the server log until KAN-51), and the order's history records who, how much and why. The **Refunds** panel on the page shows today's total, requests waiting for approval, and the last 7 days' refunds, flagging any with no return recorded.
+- Stripe's webhook still sets the order's refunded total. When it reports a refund already recorded from the admin page, it marks it confirmed instead of adding a second history entry.
+- The limits are `REFUND_LIMITS` in `api/_lib/shopRefunds.ts`. Routes: `POST /api/shop/admin/orders/:number/refunds`, `POST /api/shop/admin/refunds/:id/approve` and `GET /api/shop/admin/refunds`, rate-limited (`RATE_LIMIT_REFUND`, 5 a minute and 50 a day by default) and same-site only.
+
 #### Trying it locally with Stripe test mode
 
 1. Put the test key in `.env` as `STRIPE_SECRET_KEY` and sign in to the Stripe CLI with `stripe login`. The login expires every so often; when it has, `stripe listen` stops with a 401 error and needs `stripe login` again.
@@ -532,6 +551,7 @@ For the live site, set up a webhook endpoint in Stripe's dashboard at `https://p
 | Orders: buyer's email, the account they belong to (if any), shipping name and address, totals, shipping and refunds; and what was bought, at the price paid, with how many came back | `shop_orders`, `shop_order_items` |
 | Stripe events already handled | `shop_stripe_events` |
 | Each order's history | `shop_order_events` |
+| Refunds and refund requests made from the admin page, with who, why and Stripe's refund id | `shop_refunds` |
 
 When a migration adds columns that new code reads, **migrate production before merging**. Otherwise the live site breaks between the deploy and the migration.
 

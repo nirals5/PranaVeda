@@ -885,6 +885,36 @@ export const shopOrderItems = pgTable(
   (t) => [primaryKey({ columns: [t.orderId, t.sku] })]
 );
 
+// Refunds made from the admin orders page (KAN-59), one row each, and
+// requests waiting for the other admin's approval. The id comes from the
+// browser for each attempt and is also Stripe's idempotency key, so the same
+// refund is never sent twice. Totals still come from Stripe's webhook.
+export const shopRefunds = pgTable(
+  'shop_refunds',
+  {
+    id: uuid('id').primaryKey(),
+    orderId: integer('order_id')
+      .notNull()
+      .references(() => shopOrders.id, { onDelete: 'cascade' }),
+    amountCents: integer('amount_cents').notNull(),
+    reason: text('reason').notNull(), // returned, damaged, cancelled, goodwill
+    note: text('note').notNull(),
+    requestedBy: text('requested_by').notNull(),
+    approvedBy: text('approved_by'),
+    // pending (waiting for approval) → sending (on its way to Stripe) → sent,
+    // or failed (Stripe refused it).
+    status: text('status').notNull(),
+    // When it was committed to being sent: what the daily cap counts.
+    decidedAt: timestamptz('decided_at'),
+    stripeRefundId: text('stripe_refund_id'),
+    // Set when Stripe's webhook reports it, so it isn't recorded twice.
+    confirmed: boolean('confirmed').notNull().default(false),
+    error: text('error'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('shop_refunds_order_idx').on(t.orderId), index('shop_refunds_status_idx').on(t.status)]
+);
+
 // Stripe events already handled. Stripe can send one more than once.
 export const shopStripeEvents = pgTable('shop_stripe_events', {
   id: text('id').primaryKey(), // evt_…

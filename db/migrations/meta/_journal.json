@@ -155,6 +155,13 @@
       "when": 1796238946226,
       "tag": "0021_shop_order_account_deleted",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796245601513,
+      "tag": "0022_shop_refunds_admin",
+      "breakpoints": true
     }
   ]
 }
