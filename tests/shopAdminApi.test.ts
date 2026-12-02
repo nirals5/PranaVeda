@@ -1,7 +1,7 @@
 import express, { type Request, type Response } from 'express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CARRIERS, isAdmin, registerAdminRoutes, trackingUrl, type AdminStore, type OrderDetail, type OrderSummary } from '../api/_lib/shopAdmin.js';
+import { CARRIERS, isAdmin, registerAdminRoutes, trackingUrl, type AdminStore, type OrderDetail, type OrderSummary, type ReturnLine } from '../api/_lib/shopAdmin.js';
 
 // KAN-52: the admin orders page's API. Sign-in and the database are faked;
 // tests/shopAdmin.integration.test.ts uses the real database.
@@ -27,7 +27,7 @@ class FakeStore implements AdminStore {
   async getOrder(number: string): Promise<OrderDetail | null> {
     const o = this.orders.find((x) => x.number === number);
     return o
-      ? { ...o, subtotalCents: 5500, shippingCents: 800, taxCents: 0, shippingAddress: { line1: '1 Test Street', city: 'Testville', state: 'TX', postal_code: '78701', country: 'US' }, carrier: null, trackingNumber: null, items: [], history: [] }
+      ? { ...o, refundedCents: 0, subtotalCents: 5500, shippingCents: 800, taxCents: 0, shippingAddress: { line1: '1 Test Street', city: 'Testville', state: 'TX', postal_code: '78701', country: 'US' }, carrier: null, trackingNumber: null, items: [], history: [] }
       : null;
   }
   async markShipped(number: string, carrier: string, tracking: string, actor: string) {
@@ -37,6 +37,15 @@ class FakeStore implements AdminStore {
     if (o.status === 'refunded') return 'refunded' as const;
     o.status = 'shipped';
     this.shipped.push({ number, carrier, tracking, actor });
+    return 'ok' as const;
+  }
+  returns: { number: string; items: ReturnLine[]; actor: string }[] = [];
+  ordered = 2;
+  async receiveReturn(number: string, items: ReturnLine[], actor: string) {
+    if (!this.orders.some((o) => o.number === number)) return 'not_found' as const;
+    const already = this.returns.flatMap((r) => r.items).reduce((n, i) => n + i.quantity, 0);
+    if (already + items.reduce((n, i) => n + i.quantity, 0) > this.ordered) return 'too_many' as const;
+    this.returns.push({ number, items, actor });
     return 'ok' as const;
   }
   async lowStock(threshold: number) {
@@ -157,6 +166,54 @@ describe('/api/shop/admin', () => {
       .set('Origin', 'https://evil.example')
       .send({ carrier: 'USPS', tracking: '9400' });
     expect(res.status).toBe(403);
+  });
+
+  // KAN-53: Return received.
+  const returnOf = (app: express.Express, body: unknown, number = 'PV-1002') =>
+    request(app).post(`/api/shop/admin/orders/${number}/return`).set('Authorization', ADMIN).send(body as object);
+
+  it('records a return, saying which items go back into stock, and who received it', async () => {
+    const { app, store } = appWith();
+    const res = await returnOf(app, { items: [{ sku: 'PV-1', quantity: 1, resellable: true }] });
+    expect(res.status).toBe(200);
+    expect(res.body.order.number).toBe('PV-1002');
+    expect(store.returns).toEqual([{ number: 'PV-1002', items: [{ sku: 'PV-1', quantity: 1, resellable: true }], actor: 'owner@example.com' }]);
+  });
+
+  it('needs at least one item, each with a whole quantity and a stock choice', async () => {
+    const { app, store } = appWith();
+    for (const body of [
+      {},
+      { items: [] },
+      { items: [{ sku: 'PV-1', quantity: 0, resellable: true }] },
+      { items: [{ sku: 'PV-1', quantity: 1.5, resellable: true }] },
+      { items: [{ sku: 'PV-1', quantity: 1 }] },
+      { items: [{ quantity: 1, resellable: false }] },
+      { items: [{ sku: 'PV-1', quantity: 1, resellable: true }, { sku: 'PV-1', quantity: 1, resellable: false }] },
+    ]) {
+      expect((await returnOf(app, body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(store.returns).toEqual([]);
+  });
+
+  it('won’t take back more than was ordered', async () => {
+    const { app, store } = appWith();
+    expect((await returnOf(app, { items: [{ sku: 'PV-1', quantity: 3, resellable: true }] })).body.error).toBe('too_many');
+    await returnOf(app, { items: [{ sku: 'PV-1', quantity: 2, resellable: false }] });
+    const again = await returnOf(app, { items: [{ sku: 'PV-1', quantity: 1, resellable: true }] });
+    expect([again.status, again.body.error]).toEqual([409, 'too_many']);
+    expect(store.returns).toHaveLength(1);
+    expect((await returnOf(app, { items: [{ sku: 'PV-1', quantity: 1, resellable: true }] }, 'PV-9999')).status).toBe(404);
+  });
+
+  it('keeps returns for admins, from this website', async () => {
+    const { app, store } = appWith();
+    const body = { items: [{ sku: 'PV-1', quantity: 1, resellable: true }] };
+    expect((await request(app).post('/api/shop/admin/orders/PV-1002/return').set('Authorization', 'someone@example.com').send(body)).status).toBe(403);
+    expect((await request(app).post('/api/shop/admin/orders/PV-1002/return').send(body)).status).toBe(401);
+    const cross = await request(app).post('/api/shop/admin/orders/PV-1002/return').set('Authorization', ADMIN).set('Host', 'pranaveda.app').set('Origin', 'https://evil.example').send(body);
+    expect(cross.status).toBe(403);
+    expect(store.returns).toEqual([]);
   });
 
   it('lists low stock at or under the threshold', async () => {

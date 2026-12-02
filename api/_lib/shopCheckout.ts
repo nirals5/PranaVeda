@@ -5,6 +5,7 @@ import { authenticate, first } from './auth.js';
 import { isSameOrigin } from './http.js';
 import { getUser } from './users.js';
 import { MAX_LINES, MAX_QUANTITY } from './cartLines.js';
+import { logNotifier, type ShopNotifier } from './shopNotify.js';
 
 // Checkout (KAN-50): Stripe's hosted payment page, and turning a payment into
 // an order.
@@ -74,6 +75,20 @@ export interface CheckoutStore {
   // Makes the order once per Stripe event; null if that event was already handled.
   complete(eventId: string, checkoutId: string, order: OrderDetails): Promise<{ number: string; checkoutId: string } | null>;
   orderForSession(sessionId: string): Promise<{ number: string; totalCents: number; email: string } | null>;
+  // KAN-53. Both act once per Stripe event and return null when the event was
+  // already handled or the payment isn't a shop order. refundedCents is the
+  // charge's running total, as Stripe sends it; full means all of it.
+  refund(eventId: string, paymentIntent: string, refundedCents: number, full: boolean): Promise<RefundResult | null>;
+  dispute(eventId: string, paymentIntent: string, detail: { reason: string; amountCents: number }): Promise<{ number: string } | null>;
+}
+
+export interface RefundResult {
+  number: string;
+  email: string;
+  status: string;
+  refundedCents: number; // all refunds so far
+  amountCents: number; // what this event added
+  full: boolean;
 }
 
 export interface StripeGateway {
@@ -83,6 +98,9 @@ export interface StripeGateway {
 type UserOf = (req: Request) => Promise<{ id: string; email: string | null } | null>;
 
 // ------------------------------- Pure parts -------------------------------
+
+// Stripe sends a related object either as its id or expanded.
+const idOf = (x: string | { id: string } | null | undefined): string | null => (typeof x === 'string' ? x : (x?.id ?? null));
 
 // The browser sends SKUs and quantities; anything else it sends is ignored.
 export function checkoutRequest(body: unknown): { sku: string; quantity: number }[] | null {
@@ -204,6 +222,7 @@ export interface CheckoutDeps {
   webhookSecret?: string;
   userOf?: UserOf;
   now?: () => number;
+  notify?: ShopNotifier;
 }
 
 export function registerCheckoutRoutes(app: Express, deps: CheckoutDeps) {
@@ -211,6 +230,11 @@ export function registerCheckoutRoutes(app: Express, deps: CheckoutDeps) {
   const stripe = deps.stripe ?? liveGateway;
   const userOf = deps.userOf ?? optionalUser;
   const now = deps.now ?? Date.now;
+  const notify = deps.notify ?? logNotifier;
+  // A message that can't be sent mustn't fail the webhook: the change is
+  // already recorded, and Stripe's retry would be skipped as a repeat.
+  const tell = (send: () => Promise<void>) =>
+    send().catch((err) => console.error('[shop] notification failed:', err instanceof Error ? err.message : err));
 
   app.post('/api/shop/checkout', express.json(), async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -270,6 +294,24 @@ export function registerCheckoutRoutes(app: Express, deps: CheckoutDeps) {
         const session = event.data.object as Stripe.Checkout.Session;
         const checkoutId = session.metadata?.checkout ?? session.client_reference_id;
         if (checkoutId) await store.release(checkoutId);
+      } else if (event.type === 'charge.refunded') {
+        // Refunds are made in Stripe's dashboard; the order follows along.
+        const charge = event.data.object as Stripe.Charge;
+        const paymentIntent = idOf(charge.payment_intent);
+        const done = paymentIntent && (await store.refund(event.id, paymentIntent, charge.amount_refunded, charge.refunded));
+        if (done && done.amountCents > 0) {
+          console.log(`[shop] ${done.number} refunded ${done.amountCents} cents (${done.refundedCents} in all)`);
+          await tell(() => notify.refunded({ number: done.number, email: done.email, amountCents: done.amountCents, refundedCents: done.refundedCents, full: done.full }));
+        }
+      } else if (event.type === 'charge.dispute.created') {
+        const dispute = event.data.object as Stripe.Dispute;
+        const paymentIntent = idOf(dispute.payment_intent);
+        const done = paymentIntent && (await store.dispute(event.id, paymentIntent, { reason: dispute.reason, amountCents: dispute.amount }));
+        if (done) {
+          await tell(() =>
+            notify.storeAlert(`Order ${done.number} is disputed`, `The buyer's bank opened a dispute (${dispute.reason}). Respond in Stripe's dashboard before its deadline.`)
+          );
+        }
       }
       res.json({ received: true });
     } catch (err) {

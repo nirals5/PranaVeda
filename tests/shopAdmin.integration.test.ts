@@ -79,7 +79,7 @@ describe.skipIf(!runnable)('admin orders, real database', () => {
 
   it('shows an order with its items, address and history', async () => {
     const order = await admin.getOrder(first);
-    expect(order?.items).toEqual([{ sku: SKU, name: 'Vitest admin bag', option: null, priceCents: 5500, quantity: 2 }]);
+    expect(order?.items).toEqual([{ sku: SKU, name: 'Vitest admin bag', option: null, priceCents: 5500, quantity: 2, returnedQuantity: 0 }]);
     expect(order?.shippingAddress).toMatchObject({ city: 'Testville' });
     expect(order?.history.map((h) => [h.actor, h.action])).toEqual([['stripe', 'paid']]);
   });

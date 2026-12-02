@@ -141,6 +141,13 @@
       "when": 1796197988455,
       "tag": "0019_shop_order_events",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796236257334,
+      "tag": "0020_shop_refunds",
+      "breakpoints": true
     }
   ]
 }

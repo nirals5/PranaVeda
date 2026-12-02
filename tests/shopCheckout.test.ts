@@ -165,16 +165,39 @@ class FakeStore implements CheckoutStore {
   async orderForSession(sessionId: string) {
     return this.orders.get(sessionId) ?? null;
   }
+  // KAN-53: one paid order, pi_1, as the database would keep it.
+  refundEvents: string[] = [];
+  paid = { number: 'PV-1001', email: 'buyer@example.com', status: 'paid', refundedCents: 0, paymentIntent: 'pi_1' };
+  disputes: { eventId: string; paymentIntent: string; detail: unknown }[] = [];
+  async refund(eventId: string, paymentIntent: string, refundedCents: number, full: boolean) {
+    if (this.refundEvents.includes(eventId) || paymentIntent !== this.paid.paymentIntent) return null;
+    this.refundEvents.push(eventId);
+    const before = this.paid.refundedCents;
+    this.paid.refundedCents = Math.max(before, refundedCents);
+    if (full) this.paid.status = 'refunded';
+    return { number: this.paid.number, email: this.paid.email, status: this.paid.status, refundedCents: this.paid.refundedCents, amountCents: this.paid.refundedCents - before, full };
+  }
+  async dispute(eventId: string, paymentIntent: string, detail: { reason: string; amountCents: number }) {
+    if (paymentIntent !== this.paid.paymentIntent || this.disputes.some((d) => d.eventId === eventId)) return null;
+    this.disputes.push({ eventId, paymentIntent, detail });
+    this.paid.status = 'needs_attention';
+    return { number: this.paid.number };
+  }
 }
+
+const notifierFake = () => ({
+  refunded: vi.fn(async (_o: object) => {}),
+  storeAlert: vi.fn(async (_subject: string, _detail: string) => {}),
+});
 
 const stripeFake = () => ({
   createSession: vi.fn(async (_params: Stripe.Checkout.SessionCreateParams) => ({ id: 'cs_test_1', url: 'https://checkout.stripe.com/c/pay/cs_test_1' as string | null })),
 });
 
-const appWith = (store = new FakeStore(), stripe = stripeFake(), userOf = async () => null as { id: string; email: string | null } | null) => {
+const appWith = (store = new FakeStore(), stripe = stripeFake(), userOf = async () => null as { id: string; email: string | null } | null, notify = notifierFake()) => {
   const app = express();
-  registerCheckoutRoutes(app, { store, stripe, webhookSecret: SECRET, userOf });
-  return { app, store, stripe };
+  registerCheckoutRoutes(app, { store, stripe, webhookSecret: SECRET, userOf, notify });
+  return { app, store, stripe, notify };
 };
 
 const signed = (event: object) => {
@@ -299,6 +322,83 @@ describe('POST /api/shop/stripe-webhook', () => {
   it('ignores events it doesn’t handle', async () => {
     const { app } = appWith();
     expect((await post(app, { id: 'evt_4', type: 'customer.created', data: { object: {} } })).status).toBe(200);
+  });
+});
+
+// KAN-53: refunds are made in Stripe's dashboard; PranaVeda follows along.
+// Stripe sends the charge's running refunded total, so two partial refunds
+// arrive as two events with the total so far.
+const chargeRefunded = (id: string, amountRefunded: number, over: object = {}) => ({
+  id,
+  type: 'charge.refunded',
+  data: { object: { id: 'ch_1', object: 'charge', amount: 6300, amount_refunded: amountRefunded, refunded: amountRefunded >= 6300, payment_intent: 'pi_1', ...over } },
+});
+const disputeCreated = (id = 'evt_d1', over: object = {}) => ({
+  id,
+  type: 'charge.dispute.created',
+  data: { object: { id: 'dp_1', object: 'dispute', amount: 6300, reason: 'fraudulent', charge: 'ch_1', payment_intent: 'pi_1', ...over } },
+});
+
+describe('refunds and disputes from Stripe', () => {
+  it('a full refund marks the order refunded and emails the buyer once', async () => {
+    const { app, store, notify } = appWith();
+    expect((await post(app, chargeRefunded('evt_r1', 6300))).status).toBe(200);
+    expect(store.paid).toMatchObject({ status: 'refunded', refundedCents: 6300 });
+    expect(notify.refunded).toHaveBeenCalledTimes(1);
+    expect(notify.refunded.mock.calls[0][0]).toMatchObject({ number: 'PV-1001', email: 'buyer@example.com', amountCents: 6300, full: true });
+  });
+
+  it('a partial refund records the amount and keeps the order’s status', async () => {
+    const { app, store, notify } = appWith();
+    await post(app, chargeRefunded('evt_r1', 2000));
+    expect(store.paid).toMatchObject({ status: 'paid', refundedCents: 2000 });
+    expect(notify.refunded.mock.calls[0][0]).toMatchObject({ amountCents: 2000, refundedCents: 2000, full: false });
+  });
+
+  it('two partial refunds add up, and the same event twice counts once', async () => {
+    const { app, store, notify } = appWith();
+    await post(app, chargeRefunded('evt_r1', 2000));
+    await post(app, chargeRefunded('evt_r2', 3500));
+    expect((await post(app, chargeRefunded('evt_r2', 3500))).status).toBe(200);
+    expect(store.paid.refundedCents).toBe(3500);
+    expect(notify.refunded).toHaveBeenCalledTimes(2);
+    expect(notify.refunded.mock.calls[1][0]).toMatchObject({ amountCents: 1500, refundedCents: 3500 });
+  });
+
+  it('ignores a refund for a payment that isn’t a shop order', async () => {
+    const { app, notify } = appWith();
+    expect((await post(app, chargeRefunded('evt_r1', 500, { payment_intent: 'pi_other' }))).status).toBe(200);
+    expect(notify.refunded).not.toHaveBeenCalled();
+  });
+
+  it('a dispute marks the order “needs attention” and alerts the store', async () => {
+    const { app, store, notify } = appWith();
+    expect((await post(app, disputeCreated())).status).toBe(200);
+    expect(store.paid.status).toBe('needs_attention');
+    expect(store.disputes[0]).toMatchObject({ paymentIntent: 'pi_1', detail: { reason: 'fraudulent', amountCents: 6300 } });
+    expect(notify.storeAlert).toHaveBeenCalledTimes(1);
+    expect(notify.storeAlert.mock.calls[0].join(' ')).toMatch(/PV-1001/);
+    await post(app, disputeCreated());
+    expect(notify.storeAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks the signature on these events too', async () => {
+    const { app, store, notify } = appWith();
+    for (const event of [chargeRefunded('evt_r1', 6300), disputeCreated()]) {
+      expect((await post(app, event, 't=1,v1=bad')).status).toBe(400);
+      expect((await request(app).post('/api/shop/stripe-webhook').set('Content-Type', 'application/json').send(JSON.stringify(event))).status).toBe(400);
+    }
+    expect(store.paid).toMatchObject({ status: 'paid', refundedCents: 0 });
+    expect(notify.refunded).not.toHaveBeenCalled();
+    expect(notify.storeAlert).not.toHaveBeenCalled();
+  });
+
+  it('still answers 200 when the email can’t be sent, so Stripe doesn’t resend a refund already recorded', async () => {
+    const notify = notifierFake();
+    notify.refunded.mockRejectedValueOnce(new Error('mail down'));
+    const { app, store } = appWith(new FakeStore(), stripeFake(), undefined, notify);
+    expect((await post(app, chargeRefunded('evt_r1', 6300))).status).toBe(200);
+    expect(store.paid.status).toBe('refunded');
   });
 });
 
