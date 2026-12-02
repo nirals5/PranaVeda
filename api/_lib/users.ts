@@ -133,9 +133,16 @@ export async function appleGrantsFor(userId: string, key: Buffer | null): Promis
 }
 
 // Permanent. Deleting the user row removes, through the database's cascades,
-// every sign-in method, session and refresh token that belongs to it.
+// every sign-in method, session and refresh token that belongs to it. Shop
+// orders are kept for the store's records (tax, returns): the database clears
+// their link to the account, and they're marked first, in the same
+// transaction, so they're never linked to an account again (KAN-54).
 export async function deleteUser(userId: string): Promise<boolean> {
-  const deleted = await getDb().delete(users).where(eq(users.id, userId)).returning({ id: users.id });
+  const db = getDb();
+  const [, deleted] = await db.batch([
+    db.update(schema.shopOrders).set({ accountDeletedAt: new Date() }).where(eq(schema.shopOrders.userId, userId)),
+    db.delete(users).where(eq(users.id, userId)).returning({ id: users.id }),
+  ]);
   return deleted.length === 1;
 }
 

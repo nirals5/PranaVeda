@@ -7,6 +7,7 @@ import WearableConnections from './WearableConnections';
 import LocationSettings from './LocationSettings';
 import AssistantsSettings from './AssistantsSettings';
 import ShopAdminLink from './ShopAdminLink';
+import MyOrders from './MyOrders';
 import { usage } from '../lib/usage';
 import GoogleSignIn from './GoogleSignIn';
 import AppleSignIn from './AppleSignIn';
@@ -36,6 +37,7 @@ interface ProfileViewProps {
   connectionsSync: ConnectionsSync;
   onOpenRitual: (result: RecommendationResult) => void;
   onStartPractice: () => void;
+  onOpenShop: () => void;
   // Resolves false when it could not be saved (signed in and offline, say).
   onExperienceChange: (experience: Experience | null) => Promise<boolean>;
 }
@@ -88,7 +90,7 @@ const CONNECTORS: {
   },
 ];
 
-export default function ProfileView({ profile, auth, practiceLog, streak, calendar, notifications, push, alexaLink, heart, health, place, connectionsSync, onOpenRitual, onStartPractice, onExperienceChange }: ProfileViewProps) {
+export default function ProfileView({ profile, auth, practiceLog, streak, calendar, notifications, push, alexaLink, heart, health, place, connectionsSync, onOpenRitual, onStartPractice, onOpenShop, onExperienceChange }: ProfileViewProps) {
   const [section, setSection] = useState<'connectors' | 'calendar' | 'wearables' | 'location'>('connectors');
   const [savingExperience, setSavingExperience] = useState(false);
   const [experienceNotice, setExperienceNotice] = useState<string | null>(null);
@@ -288,6 +290,9 @@ export default function ProfileView({ profile, auth, practiceLog, streak, calend
           </div>
         )}
       </section>
+
+      {/* Signed in: their shop orders (KAN-54). */}
+      <MyOrders auth={auth} onOpenShop={onOpenShop} />
 
       {/* Experience: Amrita records it from what they tell her; it can be changed here too. */}
       <section className="bg-white/50 border border-white/30 p-6 sm:p-8 rounded-[24px] shadow-[0_10px_30px_rgba(0,0,0,0.02)] backdrop-blur-md space-y-3">

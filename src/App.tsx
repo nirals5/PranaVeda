@@ -485,6 +485,7 @@ export default function App() {
                   setCurrentView('coach');
                   setShowHome(true);
                 }}
+                onOpenShop={() => setCurrentView('shop')}
               />
             </motion.div>
           )}
