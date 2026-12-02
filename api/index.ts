@@ -17,6 +17,7 @@ import type { Experience } from './_lib/profileSchema.js';
 export { EXPERIENCE_LEVELS };
 import { getUser } from './_lib/users.js';
 import { registerShopRoute } from './_lib/shop.js';
+import { registerCartRoutes } from './_lib/shopCart.js';
 import { DOSHA_GUIDE, DOSHA_GUIDE_NOTE } from './_lib/doshaGuide.js';
 import { catalogOf, conditionConflicts, getCatalog } from './_lib/catalog.js';
 import { flows } from './_lib/flows.js';
@@ -2455,6 +2456,7 @@ app.get('/api/insight', rateLimited('insight'), handleInsight);
 // rituals from, with every image as a full address.
 // PranaVeda's own store (KAN-38): products from the Shop Library.
 registerShopRoute(app);
+registerCartRoutes(app);
 
 app.get('/api/catalog', async (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=3600');

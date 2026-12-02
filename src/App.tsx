@@ -23,6 +23,7 @@ import { useAlexaLink } from './hooks/useAlexaLink';
 import { useProfileSync } from './hooks/useProfileSync';
 import { usePracticeSync } from './hooks/usePracticeSync';
 import { useSavedRituals } from './hooks/useSavedRituals';
+import { useCart } from './hooks/useCart';
 import { usePracticeLog } from './hooks/usePracticeLog';
 import { useExternalCalendar, describeCalendar } from './hooks/useExternalCalendar';
 import FreeTimeNudge from './components/FreeTimeNudge';
@@ -140,6 +141,8 @@ export default function App() {
   });
   // Bookmarked rituals: on this device, and in the account while signed in.
   const { saved: savedPractices, save: saveRitual, remove: removeSavedRitual } = useSavedRituals(auth);
+  // The shop cart (KAN-49): on this device, and on the account while signed in.
+  const cart = useCart(auth);
   const [showVoiceModal, setShowVoiceModal] = useState(false);
   
   // Track currently active saving ID to toggling
@@ -427,7 +430,7 @@ export default function App() {
               exit={{ opacity: 0, y: -15 }}
               className="w-full"
             >
-              <ShopView />
+              <ShopView cart={cart} />
             </motion.div>
           )}
 

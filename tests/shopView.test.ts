@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ShopView, { formatPrice } from '../src/components/ShopView';
 import type { PublicShop } from '../api/_lib/shop';
+import { useCart } from '../src/hooks/useCart';
 
 // KAN-40: the Shop tab shows PranaVeda's own products as cards. /api/shop is
 // faked. Until any product is live, the embedded skido2.com store (KAN-37)
@@ -196,6 +197,65 @@ describe('Shop tab', () => {
     render(createElement(ShopView));
     expect(await screen.findByText(/couldn't be loaded/i)).toBeTruthy();
     expect(screen.queryAllByTestId('shop-placeholder')).toHaveLength(0);
+  });
+
+  describe('with the cart (KAN-49)', () => {
+    const guest = { status: 'guest', user: null } as never;
+    function WithCart() {
+      return createElement(ShopView, { cart: useCart(guest) });
+    }
+    const showWithCart = async () => {
+      localStorage.clear();
+      render(createElement(WithCart));
+      await screen.findByText('Leo – Block Style Yoga Bag');
+    };
+    const cartButton = () => screen.getByRole('button', { name: /^Cart/ });
+
+    it('adds from a product card and counts the items', async () => {
+      await showWithCart();
+      expect(cartButton().textContent).toContain('0');
+      fireEvent.click(card('Leo'));
+      fireEvent.click(screen.getByRole('button', { name: 'Add to cart' }));
+      expect(cartButton().textContent).toContain('1');
+      expect(screen.getByRole('status').textContent).toMatch(/added/i);
+    });
+
+    it('opens the cart in place, with quantities, remove and the subtotal', async () => {
+      await showWithCart();
+      fireEvent.click(card('Leo'));
+      fireEvent.click(screen.getByRole('button', { name: 'Add to cart' }));
+      fireEvent.click(cartButton());
+      const cart = screen.getByRole('region', { name: 'Your cart' });
+      expect(cartButton().getAttribute('aria-expanded')).toBe('true');
+      expect(within(cart).getByText('Leo – Block Style Yoga Bag')).toBeTruthy();
+      fireEvent.click(within(cart).getByRole('button', { name: 'One more Leo – Block Style Yoga Bag' }));
+      expect(within(cart).getByText('Subtotal').parentElement?.textContent).toContain('$110');
+      expect(screen.getByRole('status').textContent).toMatch(/2/);
+      fireEvent.click(within(cart).getByRole('button', { name: 'Remove Leo – Block Style Yoga Bag' }));
+      expect(within(cart).getByText(/cart is empty/i)).toBeTruthy();
+    });
+
+    it('flags a sold-out item and holds checkout until it is removed', async () => {
+      localStorage.clear();
+      localStorage.setItem('pranaveda_cart', JSON.stringify([{ sku: 'PV-5', productId: 'gone-bag', priceCents: 4000, quantity: 1 }]));
+      render(createElement(WithCart));
+      await screen.findByText('Leo – Block Style Yoga Bag');
+      fireEvent.click(cartButton());
+      const cart = screen.getByRole('region', { name: 'Your cart' });
+      expect(within(cart).getByText(/sold out/i)).toBeTruthy();
+      expect((within(cart).getByRole('button', { name: /checkout/i }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('says when a price has changed since it was added', async () => {
+      localStorage.clear();
+      localStorage.setItem('pranaveda_cart', JSON.stringify([{ sku: 'PV-1', productId: 'leo-bag', priceCents: 5000, quantity: 1 }]));
+      render(createElement(WithCart));
+      await screen.findByText('Leo – Block Style Yoga Bag');
+      fireEvent.click(cartButton());
+      const cart = screen.getByRole('region', { name: 'Your cart' });
+      expect(within(cart).getByText(/price changed from \$50/i)).toBeTruthy();
+      expect(within(cart).getByText('Subtotal').parentElement?.textContent).toContain('$55');
+    });
   });
 
   it('keeps the embedded skido2.com store while no product is live yet', async () => {

@@ -798,3 +798,14 @@ export const shopProductImages = pgTable(
   },
   (t) => [primaryKey({ columns: [t.productId, t.position] })]
 );
+
+// A signed-in user's cart (KAN-49), so it follows them between devices. One
+// row per user, the whole cart as JSON lines ({sku, productId, priceCents,
+// quantity}); a guest's cart stays on their device.
+export const shopCarts = pgTable('shop_carts', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  lines: jsonb('lines').notNull(),
+  updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+});
