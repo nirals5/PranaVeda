@@ -483,6 +483,14 @@ The Shop Library workbook is the source of truth, like the Food and Practice Lib
 - The Stripe webhook turns a paid checkout into an order numbered PV-1001, PV-1002 and so on. It takes the stock, empties the signed-in buyer's saved cart, and releases holds on checkouts that expire. Each Stripe event is handled once (`shop_stripe_events`), however many times Stripe sends it. If a payment arrives after its hold ran out and the stock has since gone, the order is still made, marked "needs attention".
 - After paying, the buyer comes back to `?shop_order=`, which shows the order number once the webhook has made the order (`GET /api/shop/order`).
 
+#### My orders (KAN-54)
+
+Signed in, the Profile screen has a **My orders** panel (`src/components/MyOrders.tsx`). It lists each order's number, date, items, total and status (Being prepared, Shipped or Refunded), with a tracking link once it's shipped and any partial refund. With no orders, it says so and offers the Shop tab.
+
+- `GET /api/shop/orders` returns only the signed-in buyer's orders (`api/_lib/shopMyOrders.ts`). It never includes the address or email, and the store's own "needs attention" status shows to the buyer as Being prepared.
+- **Guest orders** placed with the account's email are linked to the account the first time the list loads. An account only stores its email once Google or Apple has verified it, so the match is the same person. Letter case doesn't matter.
+- **Deleting an account** keeps its orders for the store's records (tax and returns). The link to the account is removed and the orders are marked (`shop_orders.account_deleted_at`), so they never show again, even to a new account with the same email.
+
 #### Admin orders page (KAN-52, KAN-53)
 
 `/admin/orders` is for the people in `SHOP_ADMIN_EMAILS`. They reach it from the **Shop orders** row on their Profile screen, which only admins see: the app asks `GET /api/shop/admin/me`, so the admin list never reaches the browser (KAN-58). The page has a **Back to PranaVeda** link. It opens on all orders, with tabs for To ship, Needs attention, Shipped and Refunded, and search by order number, email or name.
@@ -521,7 +529,7 @@ For the live site, set up a webhook endpoint in Stripe's dashboard at `https://p
 | Categories, products, options (price, stock on hand, stock held) and photos | `shop_categories`, `shop_products`, `shop_variants`, `shop_product_images` |
 | A signed-in shopper's saved cart | `shop_carts` |
 | Checkouts and the stock they hold, until paid or expired | `shop_checkouts` |
-| Orders: buyer's email, shipping name and address, totals, shipping and refunds; and what was bought, at the price paid, with how many came back | `shop_orders`, `shop_order_items` |
+| Orders: buyer's email, the account they belong to (if any), shipping name and address, totals, shipping and refunds; and what was bought, at the price paid, with how many came back | `shop_orders`, `shop_order_items` |
 | Stripe events already handled | `shop_stripe_events` |
 | Each order's history | `shop_order_events` |
 
@@ -567,7 +575,7 @@ Signed in, the server (Neon Postgres) also stores:
 | Single-use Alexa linking codes, stored hashed, for 5 minutes | `oauth_codes` |
 | Saved shop cart (see [Shop](#shop-kan-38)) | `shop_carts` |
 
-Everything is removed when the account is deleted, except shop orders: the store keeps them for its records (shipping, refunds, tax), no longer linked to the account (`shop_orders.user_id` is cleared).
+Everything is removed when the account is deleted, except shop orders: the store keeps them for its records (shipping, refunds, tax), no longer linked to the account (`shop_orders.user_id` is cleared and `account_deleted_at` set, so they're never linked to an account again; see [My orders](#my-orders-kan-54)).
 
 ### Setup for the Google connectors
 

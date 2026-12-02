@@ -858,6 +858,9 @@ export const shopOrders = pgTable(
     shippedAt: timestamptz('shipped_at'),
     // Refunds are made in Stripe's dashboard; its running total lands here (KAN-53).
     refundedCents: integer('refunded_cents').notNull().default(0),
+    // Set when the buyer's PranaVeda account is deleted (KAN-54): the order is
+    // kept for the store's records, and never linked to an account again.
+    accountDeletedAt: timestamptz('account_deleted_at'),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
   },
   (t) => [index('shop_orders_user_idx').on(t.userId), index('shop_orders_status_idx').on(t.status)]
