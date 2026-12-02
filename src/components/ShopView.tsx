@@ -149,7 +149,17 @@ function ProductCard({ product, open, onToggle, onAddToCart }: CardProps) {
 
 // The cart (KAN-49), opened in place at the top of the Shop tab. Prices and
 // stock are checked against what the shop sells now. Checkout is KAN-50.
-function CartPanel({ cart, shop, onQuantity, onRemove }: { cart: CartApi; shop: PublicShop; onQuantity: (sku: string, name: string, q: number) => void; onRemove: (sku: string, name: string) => void }) {
+interface CartPanelProps {
+  cart: CartApi;
+  shop: PublicShop;
+  onQuantity: (sku: string, name: string, q: number) => void;
+  onRemove: (sku: string, name: string) => void;
+  onCheckout: () => void;
+  busy: boolean;
+  problem: string | null;
+}
+
+function CartPanel({ cart, shop, onQuantity, onRemove, onCheckout, busy, problem }: CartPanelProps) {
   const check = checkCart(cart.lines, shop);
   return (
     <section aria-label="Your cart" className="bg-white/70 backdrop-blur-lg border border-white/80 rounded-[24px] shadow-[0_12px_32px_rgba(138,121,165,0.12)] p-4 sm:p-6 space-y-4">
@@ -209,13 +219,75 @@ function CartPanel({ cart, shop, onQuantity, onRemove }: { cart: CartApi; shop: 
             <span className="text-stone-500 mr-2">Subtotal</span>
             <span className="font-semibold">{formatPrice(check.subtotalCents)}</span>
           </p>
-          <span className="flex items-center gap-3">
-            <span className="text-[12.5px] font-sans text-stone-500">Checkout opens soon.</span>
-            <button disabled className="py-2.5 px-6 rounded-full bg-[#71608E] text-white text-[14px] font-sans font-semibold disabled:bg-stone-300 disabled:cursor-not-allowed">
-              Checkout
-            </button>
-          </span>
+          <button
+            onClick={onCheckout}
+            disabled={!check.canCheckout || busy}
+            className="py-2.5 px-6 rounded-full bg-[#71608E] text-white text-[14px] font-sans font-semibold shadow-sm hover:bg-[#8A79A5] transition-colors cursor-pointer disabled:bg-stone-300 disabled:cursor-not-allowed"
+          >
+            {busy ? 'Opening checkout…' : 'Checkout'}
+          </button>
         </div>
+      )}
+      {problem && (
+        <p role="alert" className="text-[13.5px] font-sans font-semibold text-[#7E4F41]">
+          {problem}
+        </p>
+      )}
+      {check.lines.length > 0 && <p className="text-[12px] font-sans text-stone-500">Payment is on Stripe's secure page. Shipping is added there.</p>}
+    </section>
+  );
+}
+
+// After paying, Stripe sends the buyer back with ?shop_order=<session>. The
+// order exists once Stripe has told the server (the webhook), usually within
+// seconds, so this asks until it does.
+const CONFIRM_TRIES = 15;
+
+function OrderConfirmation({ session, everyMs, onConfirmed }: { session: string; everyMs: number; onConfirmed: () => void }) {
+  const [order, setOrder] = useState<{ number: string; totalCents: number } | null>(null);
+  const [gaveUp, setGaveUp] = useState(false);
+  useEffect(() => {
+    let live = true;
+    let tries = 0;
+    const ask = async () => {
+      tries += 1;
+      try {
+        const res = await fetch(`/api/shop/order?session=${encodeURIComponent(session)}`);
+        if (res.ok) {
+          const found = (await res.json()) as { number: string; totalCents: number };
+          if (!live) return;
+          setOrder(found);
+          onConfirmed();
+          return;
+        }
+      } catch {}
+      if (!live) return;
+      if (tries >= CONFIRM_TRIES) setGaveUp(true);
+      else setTimeout(ask, everyMs);
+    };
+    ask();
+    return () => {
+      live = false;
+    };
+    // Runs once per session; onConfirmed is read when the order is found.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, everyMs]);
+
+  return (
+    <section aria-label="Your order" aria-live="polite" className="bg-white/70 backdrop-blur-lg border border-white/80 rounded-[24px] shadow-[0_12px_32px_rgba(138,121,165,0.12)] p-5 sm:p-6 space-y-1.5">
+      {order ? (
+        <>
+          <h2 className="text-xl font-serif text-[#2D3436]">Thank you. Your order {order.number} is confirmed.</h2>
+          <p className="text-[14px] font-sans text-stone-600">
+            Total {formatPrice(order.totalCents)}. Keep the order number for any questions about it.
+          </p>
+        </>
+      ) : gaveUp ? (
+        <p className="text-[14px] font-sans text-stone-600">
+          Your payment went through, and your order is still being recorded. Refresh this page in a minute to see its number.
+        </p>
+      ) : (
+        <p className="text-[14px] font-sans text-stone-600">Confirming your payment…</p>
       )}
     </section>
   );
@@ -250,11 +322,20 @@ function EmbeddedStore() {
 interface ShopViewProps {
   cart?: CartApi;
   onAddToCart?: (product: PublicProduct, variant: PublicVariant) => void;
+  // Back from Stripe: the session to confirm (?shop_order=), or the cart to reopen (?shop=cart).
+  orderSession?: string | null;
+  startWithCartOpen?: boolean;
+  navigate?: (url: string) => void; // tests replace leaving the page
+  confirmEveryMs?: number;
 }
 
-export default function ShopView({ cart, onAddToCart }: ShopViewProps = {}) {
+const leavePage = (url: string) => window.location.assign(url);
+
+export default function ShopView({ cart, onAddToCart, orderSession, startWithCartOpen = false, navigate = leavePage, confirmEveryMs = 2000 }: ShopViewProps = {}) {
   const [shop, setShop] = useState<PublicShop | null>(null);
-  const [cartOpen, setCartOpen] = useState(false);
+  const [cartOpen, setCartOpen] = useState(startWithCartOpen);
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [checkoutProblem, setCheckoutProblem] = useState<string | null>(null);
   const [announce, setAnnounce] = useState('');
   const [failed, setFailed] = useState(false);
   const [category, setCategory] = useState<string | null>(null);
@@ -284,6 +365,38 @@ export default function ShopView({ cart, onAddToCart }: ShopViewProps = {}) {
         setAnnounce(`Added ${product.name}${variant.option ? `, ${variant.option}` : ''} to your cart.`);
       }));
   const count = cart ? cartCount(cart.lines) : 0;
+
+  // KAN-50: the server prices the cart and opens Stripe's page. Only SKUs and
+  // quantities are sent.
+  const checkout = async () => {
+    if (!cart || checkingOut) return;
+    setCheckingOut(true);
+    setCheckoutProblem(null);
+    const nameOf = (sku?: string) => shop?.products.find((p) => p.variants.some((v) => v.sku === sku))?.name;
+    try {
+      const res = await fetch('/api/shop/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lines: cart.lines.map((l) => ({ sku: l.sku, quantity: l.quantity })) }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string; sku?: string };
+      if (res.ok && body.url) {
+        navigate(body.url);
+        return;
+      }
+      const name = nameOf(body.sku);
+      setCheckoutProblem(
+        body.error === 'out_of_stock'
+          ? `${name ?? 'Something in your cart'} just sold out. Remove it or lower the quantity to check out.`
+          : body.error === 'unknown'
+            ? `${name ?? 'Something in your cart'} is no longer in the shop. Remove it to check out.`
+            : "Checkout couldn't be opened just now. Please try again in a moment."
+      );
+    } catch {
+      setCheckoutProblem("Checkout couldn't be opened just now. Please try again in a moment.");
+    }
+    setCheckingOut(false);
+  };
 
   const products = shop?.products.filter((p) => !category || p.category === category) ?? [];
   const chip = (active: boolean) =>
@@ -317,10 +430,15 @@ export default function ShopView({ cart, onAddToCart }: ShopViewProps = {}) {
         {announce}
       </p>
 
+      {orderSession && <OrderConfirmation session={orderSession} everyMs={confirmEveryMs} onConfirmed={() => cart?.clear()} />}
+
       {cart && cartOpen && shop && (
         <CartPanel
           cart={cart}
           shop={shop}
+          onCheckout={checkout}
+          busy={checkingOut}
+          problem={checkoutProblem}
           onQuantity={(sku, name, quantity) => {
             cart.setQuantity(sku, quantity);
             setAnnounce(`${name}: ${Math.max(1, Math.min(MAX_QUANTITY, quantity))} in your cart.`);

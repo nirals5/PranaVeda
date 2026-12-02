@@ -21,10 +21,10 @@ export const stockState = (onHand: number): StockState => (onHand <= 0 ? 'out' :
 export interface ShopRows {
   categories: Pick<typeof schema.shopCategories.$inferSelect, 'id' | 'name' | 'sortOrder'>[];
   products: Pick<typeof schema.shopProducts.$inferSelect, 'id' | 'name' | 'categoryId' | 'description' | 'active' | 'sortOrder'>[];
-  variants: Pick<
+  variants: (Pick<
     typeof schema.shopVariants.$inferSelect,
     'sku' | 'productId' | 'option' | 'priceCents' | 'compareAtCents' | 'stockOnHand' | 'costCents' | 'supplierSku' | 'active' | 'position'
-  >[];
+  > & { heldQuantity?: number })[];
   images: Pick<typeof schema.shopProductImages.$inferSelect, 'productId' | 'position' | 'url' | 'altText'>[];
 }
 
@@ -72,7 +72,7 @@ export function publicShop(rows: ShopRows): PublicShop {
       const variants = rows.variants
         .filter((v) => v.productId === p.id && v.active)
         .sort((a, b) => a.position - b.position)
-        .map((v) => ({ sku: v.sku, option: v.option, priceCents: v.priceCents, compareAtCents: v.compareAtCents, stock: stockState(v.stockOnHand) }));
+        .map((v) => ({ sku: v.sku, option: v.option, priceCents: v.priceCents, compareAtCents: v.compareAtCents, stock: stockState(v.stockOnHand - (v.heldQuantity ?? 0)) }));
       const images = rows.images
         .filter((i) => i.productId === p.id)
         .sort((a, b) => a.position - b.position)
@@ -116,6 +116,7 @@ export async function loadShopRows(): Promise<ShopRows> {
         priceCents: shopVariants.priceCents,
         compareAtCents: shopVariants.compareAtCents,
         stockOnHand: shopVariants.stockOnHand,
+        heldQuantity: shopVariants.heldQuantity,
         costCents: shopVariants.costCents,
         supplierSku: shopVariants.supplierSku,
         active: shopVariants.active,

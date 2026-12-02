@@ -84,6 +84,12 @@ describe('the public shop', () => {
     expect(tee.stock).toBe('low');
   });
 
+  it('doesn’t count units held by someone’s open checkout (KAN-50)', () => {
+    const r = rows();
+    r.variants = r.variants.map((v) => (v.sku === 'LEO' ? { ...v, stockOnHand: 3, heldQuantity: 3 } : v));
+    expect(publicShop(r).products.find((p) => p.id === 'leo-bag')!.stock).toBe('out');
+  });
+
   it('marks a product out of stock when no option can be bought', () => {
     expect(publicShop(rows()).products.find((p) => p.id === 'sold-out-bag')!.stock).toBe('out');
   });

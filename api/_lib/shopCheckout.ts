@@ -1,0 +1,298 @@
+import { randomUUID } from 'node:crypto';
+import express, { type Express, type Request } from 'express';
+import Stripe from 'stripe';
+import { authenticate, first } from './auth.js';
+import { isSameOrigin } from './http.js';
+import { getUser } from './users.js';
+import { MAX_LINES, MAX_QUANTITY } from './cartLines.js';
+
+// Checkout (KAN-50): Stripe's hosted payment page, and turning a payment into
+// an order.
+//
+//   POST /api/shop/checkout        cart → stock held → Stripe session → its URL
+//   POST /api/shop/stripe-webhook  Stripe says paid → order; expired → hold released
+//   GET  /api/shop/order?session=  the thank-you page's order number
+//
+// Prices always come from the database, never the browser. The database side
+// is in shopOrders.ts; this file decides, the store writes.
+
+// PLACEHOLDER shipping until KAN-46 decides the real rates.
+export const SHIPPING = {
+  countries: ['US'] as Stripe.Checkout.SessionCreateParams.ShippingAddressCollection.AllowedCountry[],
+  freeOverCents: 7500, // Standard is free at or over this subtotal
+  options: [
+    { name: 'Standard', cents: 800, days: [3, 7] as const },
+    { name: 'Express', cents: 2000, days: [1, 3] as const },
+  ],
+};
+
+// A checkout holds its stock this long; the Stripe session expires with it
+// (Stripe's minimum is 30 minutes).
+export const HOLD_MS = 31 * 60 * 1000;
+
+export interface VariantForSale {
+  sku: string;
+  productId: string;
+  name: string;
+  option: string | null;
+  priceCents: number;
+  available: number; // stock on hand minus units held by open checkouts
+  active: boolean; // the variant and its product are both on sale
+  image: string | null; // first photo, full size
+}
+
+export interface CheckoutLine {
+  sku: string;
+  productId: string;
+  name: string;
+  option: string | null;
+  priceCents: number;
+  quantity: number;
+  image: string | null;
+}
+
+export interface OrderDetails {
+  stripeSessionId: string;
+  stripePaymentIntent: string | null;
+  email: string;
+  subtotalCents: number;
+  shippingCents: number;
+  taxCents: number;
+  totalCents: number;
+  currency: string;
+  shippingName: string | null;
+  shippingAddress: Record<string, unknown> | null;
+}
+
+export interface CheckoutStore {
+  releaseExpired(): Promise<void>;
+  variantsFor(skus: string[]): Promise<VariantForSale[]>;
+  // Holds every line's stock and records the checkout, all or nothing.
+  reserve(checkoutId: string, lines: CheckoutLine[], expiresAt: Date, userId: string | null): Promise<boolean>;
+  attachSession(checkoutId: string, sessionId: string): Promise<void>;
+  release(checkoutId: string): Promise<void>;
+  // Makes the order once per Stripe event; null if that event was already handled.
+  complete(eventId: string, checkoutId: string, order: OrderDetails): Promise<{ number: string; checkoutId: string } | null>;
+  orderForSession(sessionId: string): Promise<{ number: string; totalCents: number; email: string } | null>;
+}
+
+export interface StripeGateway {
+  createSession(params: Stripe.Checkout.SessionCreateParams): Promise<{ id: string; url: string | null }>;
+}
+
+type UserOf = (req: Request) => Promise<{ id: string; email: string | null } | null>;
+
+// ------------------------------- Pure parts -------------------------------
+
+// The browser sends SKUs and quantities; anything else it sends is ignored.
+export function checkoutRequest(body: unknown): { sku: string; quantity: number }[] | null {
+  const lines = (body as { lines?: unknown } | undefined)?.lines;
+  if (!Array.isArray(lines) || lines.length === 0 || lines.length > MAX_LINES) return null;
+  const out: { sku: string; quantity: number }[] = [];
+  for (const raw of lines) {
+    const { sku, quantity } = (raw ?? {}) as Record<string, unknown>;
+    if (typeof sku !== 'string' || !sku || sku.length > 64) return null;
+    if (typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) return null;
+    const same = out.find((l) => l.sku === sku);
+    if (same) same.quantity += quantity;
+    else out.push({ sku, quantity });
+  }
+  return out.some((l) => l.quantity > MAX_QUANTITY) ? null : out;
+}
+
+export type Priced = { ok: true; lines: CheckoutLine[] } | { ok: false; error: 'unknown' | 'out_of_stock'; sku: string };
+
+export function priceLines(wanted: { sku: string; quantity: number }[], variants: VariantForSale[]): Priced {
+  const lines: CheckoutLine[] = [];
+  for (const { sku, quantity } of wanted) {
+    const v = variants.find((x) => x.sku === sku);
+    if (!v || !v.active) return { ok: false, error: 'unknown', sku };
+    if (v.available < quantity) return { ok: false, error: 'out_of_stock', sku };
+    lines.push({ sku, productId: v.productId, name: v.name, option: v.option, priceCents: v.priceCents, quantity, image: v.image });
+  }
+  return { ok: true, lines };
+}
+
+export function checkoutSessionParams(
+  lines: CheckoutLine[],
+  opts: { origin: string; checkoutId: string; expiresAt: Date; email?: string | null }
+): Stripe.Checkout.SessionCreateParams {
+  const subtotal = lines.reduce((sum, l) => sum + l.priceCents * l.quantity, 0);
+  const params: Stripe.Checkout.SessionCreateParams = {
+    mode: 'payment',
+    line_items: lines.map((l) => ({
+      quantity: l.quantity,
+      price_data: {
+        currency: 'usd',
+        unit_amount: l.priceCents,
+        product_data: {
+          name: l.option ? `${l.name} (${l.option})` : l.name,
+          ...(l.image ? { images: [l.image] } : {}),
+          metadata: { sku: l.sku },
+        },
+      },
+    })),
+    shipping_address_collection: { allowed_countries: SHIPPING.countries },
+    shipping_options: SHIPPING.options.map((o, i) => ({
+      shipping_rate_data: {
+        type: 'fixed_amount',
+        display_name: o.name,
+        fixed_amount: { amount: i === 0 && subtotal >= SHIPPING.freeOverCents ? 0 : o.cents, currency: 'usd' },
+        delivery_estimate: { minimum: { unit: 'business_day', value: o.days[0] }, maximum: { unit: 'business_day', value: o.days[1] } },
+      },
+    })),
+    client_reference_id: opts.checkoutId,
+    metadata: { checkout: opts.checkoutId },
+    expires_at: Math.floor(opts.expiresAt.getTime() / 1000),
+    success_url: `${opts.origin}/?shop_order={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${opts.origin}/?shop=cart`,
+  };
+  if (opts.email) params.customer_email = opts.email;
+  return params;
+}
+
+export function orderFromSession(session: Stripe.Checkout.Session): OrderDetails {
+  const shipping =
+    session.collected_information?.shipping_details ??
+    (session as unknown as { shipping_details?: { name?: string; address?: Record<string, unknown> } }).shipping_details ??
+    null;
+  return {
+    stripeSessionId: session.id,
+    stripePaymentIntent: typeof session.payment_intent === 'string' ? session.payment_intent : (session.payment_intent?.id ?? null),
+    email: session.customer_details?.email ?? session.customer_email ?? '',
+    subtotalCents: session.amount_subtotal ?? 0,
+    shippingCents: session.total_details?.amount_shipping ?? 0,
+    taxCents: session.total_details?.amount_tax ?? 0,
+    totalCents: session.amount_total ?? 0,
+    currency: session.currency ?? 'usd',
+    shippingName: shipping?.name ?? session.customer_details?.name ?? null,
+    shippingAddress: (shipping?.address as Record<string, unknown> | undefined) ?? null,
+  };
+}
+
+// --------------------------------- Routes ---------------------------------
+
+// The signed-in user, if any; checkout works signed out too.
+async function optionalUser(req: Request) {
+  const auth = await authenticate(req);
+  if (auth.kind !== 'user') return null;
+  const user = await getUser(auth.userId);
+  return user ? { id: user.id, email: user.email ?? null } : null;
+}
+
+function siteOrigin(req: Request): string {
+  if (process.env.PUBLIC_SITE_URL) return process.env.PUBLIC_SITE_URL.replace(/\/$/, '');
+  const proto = first(req.headers['x-forwarded-proto'])?.split(',')[0].trim() || req.protocol;
+  const host = first(req.headers['x-forwarded-host']) ?? first(req.headers.host);
+  return `${proto}://${host}`;
+}
+
+let stripeClient: Stripe | undefined;
+const liveGateway: StripeGateway = {
+  async createSession(params) {
+    const key = process.env.STRIPE_SECRET_KEY;
+    if (!key) throw new Error('STRIPE_SECRET_KEY is not set');
+    stripeClient ??= new Stripe(key);
+    const session = await stripeClient.checkout.sessions.create(params);
+    return { id: session.id, url: session.url };
+  },
+};
+
+export interface CheckoutDeps {
+  store: CheckoutStore;
+  stripe?: StripeGateway;
+  webhookSecret?: string;
+  userOf?: UserOf;
+  now?: () => number;
+}
+
+export function registerCheckoutRoutes(app: Express, deps: CheckoutDeps) {
+  const { store } = deps;
+  const stripe = deps.stripe ?? liveGateway;
+  const userOf = deps.userOf ?? optionalUser;
+  const now = deps.now ?? Date.now;
+
+  app.post('/api/shop/checkout', express.json(), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOrigin(req)) return res.status(403).json({ error: 'cross_origin' });
+    const wanted = checkoutRequest(req.body);
+    if (!wanted) return res.status(400).json({ error: 'invalid_cart' });
+    let checkoutId: string | null = null;
+    try {
+      await store.releaseExpired();
+      const priced = priceLines(wanted, await store.variantsFor(wanted.map((l) => l.sku)));
+      if (!priced.ok) {
+        const refused = priced as Extract<Priced, { ok: false }>;
+        return res.status(409).json({ error: refused.error, sku: refused.sku });
+      }
+      const lines = (priced as Extract<Priced, { ok: true }>).lines;
+      const user = await userOf(req);
+      checkoutId = `chk_${randomUUID()}`;
+      const expiresAt = new Date(now() + HOLD_MS);
+      if (!(await store.reserve(checkoutId, lines, expiresAt, user?.id ?? null))) {
+        checkoutId = null;
+        return res.status(409).json({ error: 'out_of_stock' });
+      }
+      const session = await stripe.createSession(
+        checkoutSessionParams(lines, { origin: siteOrigin(req), checkoutId, expiresAt, email: user?.email })
+      );
+      await store.attachSession(checkoutId, session.id);
+      res.json({ url: session.url });
+    } catch (err) {
+      console.error('[shop] checkout failed:', err instanceof Error ? err.message : err);
+      if (checkoutId) await store.release(checkoutId).catch(() => {});
+      if (!res.headersSent) res.status(503).json({ error: 'checkout_unavailable' });
+    }
+  });
+
+  // Stripe signs every event; the raw body is needed to check it, so this
+  // route is left out of the API's JSON parsing (api/index.ts).
+  app.post('/api/shop/stripe-webhook', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
+    const secret = deps.webhookSecret ?? process.env.STRIPE_WEBHOOK_SECRET;
+    if (!secret) return res.status(503).json({ error: 'webhook_not_configured' });
+    let event: Stripe.Event;
+    try {
+      const signature = first(req.headers['stripe-signature']);
+      if (!signature || !Buffer.isBuffer(req.body)) throw new Error('unsigned');
+      event = Stripe.webhooks.constructEvent(req.body, signature, secret);
+    } catch {
+      return res.status(400).json({ error: 'bad_signature' });
+    }
+    try {
+      if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
+        const session = event.data.object as Stripe.Checkout.Session;
+        const checkoutId = session.metadata?.checkout ?? session.client_reference_id;
+        if (session.payment_status === 'paid' && checkoutId) {
+          const made = await store.complete(event.id, checkoutId, orderFromSession(session));
+          if (made) console.log(`[shop] order ${made.number} from ${session.id}`);
+        }
+      } else if (event.type === 'checkout.session.expired') {
+        const session = event.data.object as Stripe.Checkout.Session;
+        const checkoutId = session.metadata?.checkout ?? session.client_reference_id;
+        if (checkoutId) await store.release(checkoutId);
+      }
+      res.json({ received: true });
+    } catch (err) {
+      // 500 makes Stripe send it again later.
+      console.error(`[shop] webhook ${event.type} failed:`, err instanceof Error ? err.message : err);
+      res.status(500).json({ error: 'webhook_failed' });
+    }
+  });
+
+  // For the thank-you page after Stripe sends the buyer back. Only a paid
+  // order has a number; until the webhook has made it, this answers 404 and
+  // the page waits.
+  app.get('/api/shop/order', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const sessionId = typeof req.query.session === 'string' ? req.query.session : '';
+    if (!/^cs_[A-Za-z0-9_]{1,200}$/.test(sessionId)) return res.status(404).json({ error: 'not_found' });
+    try {
+      const order = await store.orderForSession(sessionId);
+      if (!order) return res.status(404).json({ error: 'not_found' });
+      res.json({ number: order.number, totalCents: order.totalCents });
+    } catch (err) {
+      console.error('[shop] order lookup failed:', err instanceof Error ? err.message : err);
+      res.status(503).json({ error: 'order_unavailable' });
+    }
+  });
+}

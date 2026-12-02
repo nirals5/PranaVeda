@@ -37,7 +37,26 @@ import { useConnectionsSync } from './hooks/useConnectionsSync';
 
 export default function App() {
   const prefersReducedMotion = useReducedMotion();
-  const [currentView, setCurrentView] = useState<'coach' | 'dosha' | 'recovery' | 'flows' | 'explore' | 'shop' | 'profile'>('coach');
+  // Back from Stripe's checkout (KAN-50): ?shop_order=<session> after paying,
+  // ?shop=cart after cancelling. Either opens the Shop tab.
+  const [shopReturn] = useState(() => {
+    try {
+      const q = new URLSearchParams(window.location.search);
+      return { order: q.get('shop_order'), cart: q.get('shop') === 'cart' };
+    } catch {
+      return { order: null, cart: false };
+    }
+  });
+  const [currentView, setCurrentView] = useState<'coach' | 'dosha' | 'recovery' | 'flows' | 'explore' | 'shop' | 'profile'>(() =>
+    shopReturn.order || shopReturn.cart ? 'shop' : 'coach'
+  );
+  useEffect(() => {
+    if (!shopReturn.order && !shopReturn.cart) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('shop_order');
+    url.searchParams.delete('shop');
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }, [shopReturn]);
   const [showAmritaHint, setShowAmritaHint] = useState(true);
   const hoverTimerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
@@ -430,7 +449,7 @@ export default function App() {
               exit={{ opacity: 0, y: -15 }}
               className="w-full"
             >
-              <ShopView cart={cart} />
+              <ShopView cart={cart} orderSession={shopReturn.order} startWithCartOpen={shopReturn.cart} />
             </motion.div>
           )}
 

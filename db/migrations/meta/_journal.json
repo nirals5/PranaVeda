@@ -127,6 +127,13 @@
       "when": 1796184811300,
       "tag": "0017_shop_carts",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796191913164,
+      "tag": "0018_shop_orders",
+      "breakpoints": true
     }
   ]
 }

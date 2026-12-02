@@ -45,7 +45,8 @@ export async function writeShopLibrary(db: Db, lib: ShopLibrary, record: ImportR
         .onConflictDoUpdate({
           target: shopVariants.sku,
           set: {
-            ...replaceAll(shopVariants, ['sku', 'stockOnHand']),
+            // held_quantity belongs to open checkouts (KAN-50), never the sheet.
+            ...replaceAll(shopVariants, ['sku', 'stockOnHand', 'heldQuantity']),
             stockOnHand: sql`case when ${shopVariants.sheetStock} is distinct from excluded.sheet_stock then excluded.stock_on_hand else ${shopVariants.stockOnHand} end`,
           },
         })

@@ -106,8 +106,10 @@ export function useCart(auth: Pick<Auth, 'status' | 'user'>) {
   const add = useCallback((item: Omit<CartLine, 'quantity'>) => commit(addItem(latest.current, item)), [commit]);
   const setQuantity = useCallback((sku: string, quantity: number) => commit(withQuantity(latest.current, sku, quantity)), [commit]);
   const remove = useCallback((sku: string) => commit(removeItem(latest.current, sku)), [commit]);
+  // After an order (KAN-50); the server has already emptied the account's cart.
+  const clear = useCallback(() => commit([]), [commit]);
 
-  return { lines, add, setQuantity, remove };
+  return { lines, add, setQuantity, remove, clear };
 }
 
 export type CartApi = ReturnType<typeof useCart>;

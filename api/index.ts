@@ -18,6 +18,8 @@ export { EXPERIENCE_LEVELS };
 import { getUser } from './_lib/users.js';
 import { registerShopRoute } from './_lib/shop.js';
 import { registerCartRoutes } from './_lib/shopCart.js';
+import { registerCheckoutRoutes } from './_lib/shopCheckout.js';
+import { dbCheckoutStore } from './_lib/shopOrders.js';
 import { DOSHA_GUIDE, DOSHA_GUIDE_NOTE } from './_lib/doshaGuide.js';
 import { catalogOf, conditionConflicts, getCatalog } from './_lib/catalog.js';
 import { flows } from './_lib/flows.js';
@@ -2188,7 +2190,10 @@ export function registerChatRoute(app: import('express').Express, client: Anthro
 const app = express();
 // /api/alexa reads its body raw: Amazon signs the exact bytes it sent.
 const json = express.json();
-app.use((req, res, next) => (req.path === '/api/alexa' ? next() : json(req, res, next)));
+// Alexa and Stripe sign the exact bytes they send, so those two routes read
+// the raw body themselves.
+const RAW_BODY = new Set(['/api/alexa', '/api/shop/stripe-webhook']);
+app.use((req, res, next) => (RAW_BODY.has(req.path) ? next() : json(req, res, next)));
 
 const apiKey = process.env.ANTHROPIC_API_KEY;
 const client = new Anthropic({ apiKey });
@@ -2457,6 +2462,7 @@ app.get('/api/insight', rateLimited('insight'), handleInsight);
 // PranaVeda's own store (KAN-38): products from the Shop Library.
 registerShopRoute(app);
 registerCartRoutes(app);
+registerCheckoutRoutes(app, { store: dbCheckoutStore });
 
 app.get('/api/catalog', async (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=3600');
