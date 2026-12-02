@@ -775,6 +775,10 @@ export const shopVariants = pgTable(
     // number changed (db/shop/parse.ts, nextStock).
     sheetStock: integer('sheet_stock').notNull(),
     stockOnHand: integer('stock_on_hand').notNull(),
+    // Units held by open checkouts (KAN-50), so the last one can't be sold
+    // twice. What can be bought is stock_on_hand - held_quantity. The
+    // importer never touches it.
+    heldQuantity: integer('held_quantity').notNull().default(0),
     // Never sent to customers.
     costCents: integer('cost_cents'),
     supplierSku: text('supplier_sku'),
@@ -808,4 +812,71 @@ export const shopCarts = pgTable('shop_carts', {
     .references(() => users.id, { onDelete: 'cascade' }),
   lines: jsonb('lines').notNull(),
   updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+});
+
+// ================================ Orders (KAN-50) ===============================
+//
+// A checkout is one trip to Stripe's payment page: the lines and prices it
+// was opened with, and the stock it holds until it's paid or expires. A paid
+// checkout becomes an order. Order rows are never deleted: they're needed for
+// tax and returns, so deleting an account only unlinks them.
+
+export const CHECKOUT_STATUSES = ['open', 'completed', 'expired'] as const;
+export const ORDER_STATUSES = ['paid', 'needs_attention', 'shipped', 'refunded'] as const;
+
+export const shopCheckouts = pgTable('shop_checkouts', {
+  id: text('id').primaryKey(), // our id, also in the Stripe session's metadata
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+  lines: jsonb('lines').notNull(), // [{sku, productId, name, option, priceCents, quantity}]
+  status: text('status').notNull().default('open'), // CHECKOUT_STATUSES
+  stripeSessionId: text('stripe_session_id').unique(),
+  expiresAt: timestamptz('expires_at').notNull(),
+  createdAt: timestamptz('created_at').notNull().defaultNow(),
+});
+
+export const shopOrders = pgTable(
+  'shop_orders',
+  {
+    id: serial('id').primaryKey(),
+    number: text('number').generatedAlwaysAs(sql`'PV-' || (id + 1000)`), // PV-1001, PV-1002…
+    checkoutId: text('checkout_id').notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    email: text('email').notNull(),
+    status: text('status').notNull(), // ORDER_STATUSES
+    subtotalCents: integer('subtotal_cents').notNull(),
+    shippingCents: integer('shipping_cents').notNull(),
+    taxCents: integer('tax_cents').notNull(),
+    totalCents: integer('total_cents').notNull(),
+    currency: text('currency').notNull(),
+    shippingName: text('shipping_name'),
+    shippingAddress: jsonb('shipping_address'),
+    stripeSessionId: text('stripe_session_id').notNull().unique(),
+    stripePaymentIntent: text('stripe_payment_intent'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('shop_orders_user_idx').on(t.userId), index('shop_orders_status_idx').on(t.status)]
+);
+
+// What was bought, with the name and price at the time.
+export const shopOrderItems = pgTable(
+  'shop_order_items',
+  {
+    orderId: integer('order_id')
+      .notNull()
+      .references(() => shopOrders.id, { onDelete: 'cascade' }),
+    sku: text('sku').notNull(),
+    productId: text('product_id').notNull(),
+    name: text('name').notNull(),
+    option: text('option'),
+    priceCents: integer('price_cents').notNull(),
+    quantity: integer('quantity').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.orderId, t.sku] })]
+);
+
+// Stripe events already handled. Stripe can send one more than once.
+export const shopStripeEvents = pgTable('shop_stripe_events', {
+  id: text('id').primaryKey(), // evt_…
+  type: text('type').notNull(),
+  receivedAt: timestamptz('received_at').notNull().defaultNow(),
 });

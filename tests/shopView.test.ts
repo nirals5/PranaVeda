@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ShopView, { formatPrice } from '../src/components/ShopView';
@@ -244,6 +244,84 @@ describe('Shop tab', () => {
       const cart = screen.getByRole('region', { name: 'Your cart' });
       expect(within(cart).getByText(/sold out/i)).toBeTruthy();
       expect((within(cart).getByRole('button', { name: /checkout/i }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('checks out with SKUs and quantities only, then goes to Stripe (KAN-50)', async () => {
+      const posts: unknown[] = [];
+      const shopFetch = respond;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string, init?: RequestInit) => {
+          if (url === '/api/shop/checkout') {
+            posts.push(JSON.parse(String(init?.body)));
+            return Promise.resolve(new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_test_1' })));
+          }
+          return shopFetch();
+        })
+      );
+      const navigate = vi.fn();
+      localStorage.clear();
+      localStorage.setItem('pranaveda_cart', JSON.stringify([{ sku: 'PV-1', productId: 'leo-bag', priceCents: 1, quantity: 2 }]));
+      function WithCartNav() {
+        return createElement(ShopView, { cart: useCart(guest), navigate });
+      }
+      render(createElement(WithCartNav));
+      await screen.findByText('Leo – Block Style Yoga Bag');
+      fireEvent.click(cartButton());
+      fireEvent.click(within(screen.getByRole('region', { name: 'Your cart' })).getByRole('button', { name: 'Checkout' }));
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/cs_test_1'));
+      expect(posts).toEqual([{ lines: [{ sku: 'PV-1', quantity: 2 }] }]);
+    });
+
+    it('stays and says so when something sold out just before checkout', async () => {
+      const shopFetch = respond;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) =>
+          url === '/api/shop/checkout'
+            ? Promise.resolve(new Response(JSON.stringify({ error: 'out_of_stock', sku: 'PV-1' }), { status: 409 }))
+            : shopFetch()
+        )
+      );
+      const navigate = vi.fn();
+      localStorage.clear();
+      localStorage.setItem('pranaveda_cart', JSON.stringify([{ sku: 'PV-1', productId: 'leo-bag', priceCents: 5500, quantity: 1 }]));
+      function WithCartNav() {
+        return createElement(ShopView, { cart: useCart(guest), navigate });
+      }
+      render(createElement(WithCartNav));
+      await screen.findByText('Leo – Block Style Yoga Bag');
+      fireEvent.click(cartButton());
+      fireEvent.click(within(screen.getByRole('region', { name: 'Your cart' })).getByRole('button', { name: 'Checkout' }));
+      expect(await screen.findByText(/Leo – Block Style Yoga Bag just sold out/i)).toBeTruthy();
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('thanks the buyer with the order number once Stripe confirms, and empties the cart', async () => {
+      let lookups = 0;
+      const shopFetch = respond;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) => {
+          if (url.startsWith('/api/shop/order?session=cs_test_1')) {
+            lookups += 1;
+            return Promise.resolve(
+              lookups < 2 ? new Response('{}', { status: 404 }) : new Response(JSON.stringify({ number: 'PV-1001', totalCents: 6300 }))
+            );
+          }
+          return shopFetch();
+        })
+      );
+      localStorage.clear();
+      localStorage.setItem('pranaveda_cart', JSON.stringify([{ sku: 'PV-1', productId: 'leo-bag', priceCents: 5500, quantity: 1 }]));
+      function Returning() {
+        return createElement(ShopView, { cart: useCart(guest), orderSession: 'cs_test_1', confirmEveryMs: 10 });
+      }
+      render(createElement(Returning));
+      expect(await screen.findByText(/confirming your payment/i)).toBeTruthy();
+      expect(await screen.findByText(/PV-1001/)).toBeTruthy();
+      expect(screen.getByText(/\$63/)).toBeTruthy();
+      await waitFor(() => expect(cartButton().textContent).toContain('0'));
     });
 
     it('says when a price has changed since it was added', async () => {
