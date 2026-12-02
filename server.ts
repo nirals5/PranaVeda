@@ -37,6 +37,12 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    // Local shop preview (KAN-40): product photos from `npm run shop:seed`'s
+    // folder, before they're on media.pranaveda.app. Only when
+    // SHOP_MEDIA_BASE=/shop-media/ is set (api/_lib/shop.ts).
+    if (process.env.SHOP_MEDIA_BASE === '/shop-media/') {
+      app.use('/shop-media/shop', express.static(path.join(process.cwd(), 'shop-seed', 'photos')));
+    }
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');

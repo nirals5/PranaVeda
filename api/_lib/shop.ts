@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { getDb, schema } from './db.js';
+import { IMAGE_ORIGIN } from '../../db/shop/parse.js';
 
 // PranaVeda's own store (KAN-38). GET /api/shop serves the active products
 // from the shop tables, which `npm run shop:import` fills from the Shop
@@ -52,6 +53,15 @@ export interface PublicShop {
 
 const RANK: Record<StockState, number> = { in: 2, low: 1, out: 0 };
 
+// Local preview only: with SHOP_MEDIA_BASE set (e.g. "/shop-media/"), photos
+// are served from the dev server instead of media.pranaveda.app, so products
+// can be looked at before their photos are uploaded (server.ts). Never set in
+// production.
+function mediaUrl(url: string): string {
+  const base = process.env.SHOP_MEDIA_BASE;
+  return base && url.startsWith(IMAGE_ORIGIN) ? base + url.slice(IMAGE_ORIGIN.length) : url;
+}
+
 // Only what the Shop tab shows, picked field by field so nothing private
 // rides along.
 export function publicShop(rows: ShopRows): PublicShop {
@@ -66,7 +76,7 @@ export function publicShop(rows: ShopRows): PublicShop {
       const images = rows.images
         .filter((i) => i.productId === p.id)
         .sort((a, b) => a.position - b.position)
-        .map((i) => ({ url: i.url, alt: i.altText }));
+        .map((i) => ({ url: mediaUrl(i.url), alt: i.altText }));
       const stock = variants.reduce<StockState>((best, v) => (RANK[v.stock] > RANK[best] ? v.stock : best), 'out');
       return { id: p.id, name: p.name, category: p.categoryId, description: p.description, images, variants, stock };
     });
