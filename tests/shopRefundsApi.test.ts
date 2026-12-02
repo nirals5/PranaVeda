@@ -102,7 +102,7 @@ const fakeUser = async (req: Request, res: Response) => {
 const appWith = (opts: { signedIn?: Date | null; gateway?: RefundGateway | null } = {}) => {
   const store = new FakeStore();
   const gateway = opts.gateway === undefined ? new FakeGateway() : opts.gateway;
-  const notify = { refunded: vi.fn(async () => {}), storeAlert: vi.fn(async (_s: string, _d: string) => {}) };
+  const notify = { refunded: vi.fn(async () => {}), storeAlert: vi.fn(async (_s: string, _d: string) => {}), orderPlaced: vi.fn(async () => {}) };
   const app = express();
   app.use(express.json());
   registerRefundRoutes(app, {

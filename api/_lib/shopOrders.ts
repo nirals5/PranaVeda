@@ -166,7 +166,12 @@ export const dbCheckoutStore: CheckoutStore = {
           select id, 'stripe', ${status} from ${shopOrders} where stripe_session_id = ${order.stripeSessionId}`),
       ]);
       const [{ number }] = results[1] as { number: string | null }[];
-      return { number: number ?? '', checkoutId };
+      return {
+        number: number ?? '',
+        checkoutId,
+        status,
+        items: lines.map(({ name, option, priceCents, quantity }) => ({ name, option, priceCents, quantity })),
+      };
     } catch (err) {
       if (pgCode(err) === UNIQUE_VIOLATION) return null; // this event, or this session, was already handled
       throw err;

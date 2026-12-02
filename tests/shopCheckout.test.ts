@@ -140,6 +140,7 @@ class FakeStore implements CheckoutStore {
   completed: string[] = [];
   orders = new Map<string, { number: string; totalCents: number; email: string }>();
   failReserve = false;
+  nextStatus: 'paid' | 'needs_attention' = 'paid';
   async releaseExpired() {}
   async variantsFor(skus: string[]) {
     return this.variants.filter((v) => skus.includes(v.sku));
@@ -160,7 +161,7 @@ class FakeStore implements CheckoutStore {
     this.completed.push(eventId);
     const number = `PV-${1000 + this.completed.length}`;
     this.orders.set(order.stripeSessionId, { number, totalCents: order.totalCents, email: order.email });
-    return { number, checkoutId };
+    return { number, checkoutId, status: this.nextStatus, items: [{ name: 'Leo bag', option: null, priceCents: 5500, quantity: 1 }] };
   }
   async orderForSession(sessionId: string) {
     return this.orders.get(sessionId) ?? null;
@@ -188,6 +189,7 @@ class FakeStore implements CheckoutStore {
 const notifierFake = () => ({
   refunded: vi.fn(async (_o: object) => {}),
   storeAlert: vi.fn(async (_subject: string, _detail: string) => {}),
+  orderPlaced: vi.fn(async (_o: object) => {}),
 });
 
 const stripeFake = () => ({
@@ -399,6 +401,45 @@ describe('refunds and disputes from Stripe', () => {
     const { app, store } = appWith(new FakeStore(), stripeFake(), undefined, notify);
     expect((await post(app, chargeRefunded('evt_r1', 6300))).status).toBe(200);
     expect(store.paid.status).toBe('refunded');
+  });
+});
+
+// KAN-51: the store hears about every new order.
+describe('new order alerts', () => {
+  it('alerts the store once per order, with the order’s details (cases 1 and 3)', async () => {
+    const { app, notify } = appWith();
+    await post(app, sessionEvent('checkout.session.completed'));
+    await post(app, sessionEvent('checkout.session.completed')); // Stripe sending it again
+    expect(notify.orderPlaced).toHaveBeenCalledTimes(1);
+    expect(notify.orderPlaced.mock.calls[0][0]).toMatchObject({
+      number: 'PV-1001',
+      status: 'paid',
+      email: 'buyer@example.com',
+      shippingName: 'Asha',
+      shippingAddress: { line1: '1 Lotus Way', city: 'Austin' },
+      items: [{ name: 'Leo bag', quantity: 1, priceCents: 5500 }],
+      subtotalCents: 5500,
+      shippingCents: 800,
+      totalCents: 6300,
+    });
+  });
+
+  it('says when a paid order needs attention (case 2)', async () => {
+    const store = new FakeStore();
+    store.nextStatus = 'needs_attention';
+    const { app, notify } = appWith(store);
+    await post(app, sessionEvent('checkout.session.completed'));
+    expect(notify.orderPlaced.mock.calls[0][0]).toMatchObject({ status: 'needs_attention' });
+  });
+
+  it('still records the order and answers 200 when the alert can’t be sent (case 4)', async () => {
+    const notify = notifierFake();
+    notify.orderPlaced.mockRejectedValueOnce(new Error('Cloudflare is down'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { app, store } = appWith(new FakeStore(), stripeFake(), undefined, notify);
+    expect((await post(app, sessionEvent('checkout.session.completed'))).status).toBe(200);
+    expect(store.orders.get('cs_test_1')?.number).toBe('PV-1001');
+    vi.restoreAllMocks();
   });
 });
 
