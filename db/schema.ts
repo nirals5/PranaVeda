@@ -852,6 +852,10 @@ export const shopOrders = pgTable(
     shippingAddress: jsonb('shipping_address'),
     stripeSessionId: text('stripe_session_id').notNull().unique(),
     stripePaymentIntent: text('stripe_payment_intent'),
+    // Set by Mark shipped on the admin orders page (KAN-52).
+    carrier: text('carrier'),
+    trackingNumber: text('tracking_number'),
+    shippedAt: timestamptz('shipped_at'),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
   },
   (t) => [index('shop_orders_user_idx').on(t.userId), index('shop_orders_status_idx').on(t.status)]
@@ -880,3 +884,20 @@ export const shopStripeEvents = pgTable('shop_stripe_events', {
   type: text('type').notNull(),
   receivedAt: timestamptz('received_at').notNull().defaultNow(),
 });
+
+// What happened to an order and who did it (KAN-52): paid (Stripe), shipped
+// (an admin's email), later refunds and returns (KAN-53).
+export const shopOrderEvents = pgTable(
+  'shop_order_events',
+  {
+    id: serial('id').primaryKey(),
+    orderId: integer('order_id')
+      .notNull()
+      .references(() => shopOrders.id, { onDelete: 'cascade' }),
+    at: timestamptz('at').notNull().defaultNow(),
+    actor: text('actor').notNull(), // 'stripe', or the admin's email
+    action: text('action').notNull(), // paid, needs_attention, shipped…
+    detail: jsonb('detail'),
+  },
+  (t) => [index('shop_order_events_order_idx').on(t.orderId)]
+);
