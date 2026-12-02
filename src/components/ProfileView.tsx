@@ -6,6 +6,7 @@ import CalendarConnections from './CalendarConnections';
 import WearableConnections from './WearableConnections';
 import LocationSettings from './LocationSettings';
 import AssistantsSettings from './AssistantsSettings';
+import ShopAdminLink from './ShopAdminLink';
 import { usage } from '../lib/usage';
 import GoogleSignIn from './GoogleSignIn';
 import AppleSignIn from './AppleSignIn';
@@ -224,6 +225,9 @@ export default function ProfileView({ profile, auth, practiceLog, streak, calend
             )}
           </div>
         )}
+
+        {/* Shop admins only (KAN-58). */}
+        <ShopAdminLink auth={auth} />
 
         {auth.status === 'user' && (
           <div className="pt-4 border-t border-stone-200/50">

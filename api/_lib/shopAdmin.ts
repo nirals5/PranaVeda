@@ -114,6 +114,17 @@ export function registerAdminRoutes(app: Express, deps: { store: AdminStore; use
     if (!res.headersSent) res.status(503).json({ error: 'admin_unavailable' });
   };
 
+  // KAN-58: lets the app show the Shop orders link to admins only. The
+  // admin list itself never leaves the server.
+  app.get('/api/shop/admin/me', async (req, res) => {
+    try {
+      if (!(await admin(req, res))) return;
+      res.json({ admin: true });
+    } catch (err) {
+      failed(res, err);
+    }
+  });
+
   app.get('/api/shop/admin/orders', async (req, res) => {
     try {
       if (!(await admin(req, res))) return;

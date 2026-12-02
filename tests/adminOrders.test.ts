@@ -208,6 +208,13 @@ describe('admin orders page', () => {
     expect(within(detail).queryByRole('button', { name: 'Return received' })).toBeNull();
   });
 
+  // KAN-58
+  it('links back to PranaVeda', async () => {
+    show();
+    await screen.findByRole('button', { name: /PV-1020/ });
+    expect(screen.getByRole('link', { name: /Back to PranaVeda/ }).getAttribute('href')).toBe('/');
+  });
+
   it('lists low stock', async () => {
     show();
     const low = await screen.findByRole('region', { name: /Low stock/ });
