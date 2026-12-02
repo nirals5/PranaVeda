@@ -1,0 +1,241 @@
+import type { Express, Request, Response } from 'express';
+import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { getDb, schema } from './db.js';
+import { isSameOrigin, requireUser } from './http.js';
+import { LOW_STOCK } from './shop.js';
+import { CARRIERS, trackingUrl } from './shopShipping.js';
+
+export { CARRIERS, trackingUrl };
+
+// The admin orders page (KAN-52): /api/shop/admin/*. Admins are named by
+// email in SHOP_ADMIN_EMAILS (comma-separated); there's no admin role in the
+// database. Everyone else gets 401 (signed out) or 403 (signed in).
+
+export const ORDER_STATUSES = ['paid', 'needs_attention', 'shipped', 'refunded'] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+
+export interface OrderSummary {
+  number: string;
+  status: OrderStatus;
+  createdAt: string;
+  email: string;
+  shippingName: string | null;
+  totalCents: number;
+  itemCount: number;
+}
+
+export interface OrderDetail extends OrderSummary {
+  subtotalCents: number;
+  shippingCents: number;
+  taxCents: number;
+  shippingAddress: Record<string, unknown> | null;
+  carrier: string | null;
+  trackingNumber: string | null;
+  items: { sku: string; name: string; option: string | null; priceCents: number; quantity: number }[];
+  history: { at: string; actor: string; action: string; detail: unknown }[];
+}
+
+export interface LowStockRow {
+  sku: string;
+  productName: string;
+  option: string | null;
+  available: number; // on hand minus held by open checkouts
+  stockOnHand: number;
+}
+
+export type ShipResult = 'ok' | 'not_found' | 'already_shipped' | 'refunded';
+
+export interface AdminStore {
+  listOrders(query: { status?: string; q?: string }): Promise<OrderSummary[]>;
+  getOrder(number: string): Promise<OrderDetail | null>;
+  markShipped(number: string, carrier: string, tracking: string, actor: string): Promise<ShipResult>;
+  lowStock(threshold: number): Promise<LowStockRow[]>;
+}
+
+type UserOf = (req: Request, res: Response) => Promise<{ id: string; email: string | null } | null>;
+
+export function isAdmin(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const admins = (process.env.SHOP_ADMIN_EMAILS ?? '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return admins.includes(email.trim().toLowerCase());
+}
+
+const ORDER_NUMBER = /^PV-\d{1,10}$/;
+const TRACKING = /^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$/;
+
+export function registerAdminRoutes(app: Express, deps: { store: AdminStore; userOf?: UserOf }) {
+  const { store } = deps;
+  const userOf = deps.userOf ?? requireUser;
+
+  // The signed-in admin, or null after answering 401 / 403.
+  const admin = async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const user = await userOf(req, res);
+    if (!user) return null;
+    if (!isAdmin(user.email)) {
+      res.status(403).json({ error: 'not_admin' });
+      return null;
+    }
+    return user;
+  };
+  const failed = (res: Response, err: unknown) => {
+    console.error('[shop admin] failed:', err instanceof Error ? err.message : err);
+    if (!res.headersSent) res.status(503).json({ error: 'admin_unavailable' });
+  };
+
+  app.get('/api/shop/admin/orders', async (req, res) => {
+    try {
+      if (!(await admin(req, res))) return;
+      const status = (ORDER_STATUSES as readonly string[]).includes(String(req.query.status)) ? String(req.query.status) : undefined;
+      const q = typeof req.query.q === 'string' && req.query.q.trim() ? req.query.q.trim().slice(0, 100) : undefined;
+      const orders = await store.listOrders({ status, q });
+      orders.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      res.json({ orders });
+    } catch (err) {
+      failed(res, err);
+    }
+  });
+
+  app.get('/api/shop/admin/orders/:number', async (req, res) => {
+    try {
+      if (!(await admin(req, res))) return;
+      const order = ORDER_NUMBER.test(req.params.number) ? await store.getOrder(req.params.number) : null;
+      if (!order) return res.status(404).json({ error: 'not_found' });
+      res.json({ order });
+    } catch (err) {
+      failed(res, err);
+    }
+  });
+
+  app.post('/api/shop/admin/orders/:number/ship', async (req, res) => {
+    try {
+      if (!isSameOrigin(req)) return res.status(403).json({ error: 'cross_origin' });
+      const user = await admin(req, res);
+      if (!user) return;
+      const carrier = req.body?.carrier;
+      const tracking = typeof req.body?.tracking === 'string' ? req.body.tracking.trim() : '';
+      if (!(CARRIERS as readonly string[]).includes(carrier) || !TRACKING.test(tracking)) {
+        return res.status(400).json({ error: 'carrier_and_tracking_required' });
+      }
+      if (!ORDER_NUMBER.test(req.params.number)) return res.status(404).json({ error: 'not_found' });
+      const result = await store.markShipped(req.params.number, carrier, tracking, (user.email ?? '').toLowerCase());
+      if (result === 'not_found') return res.status(404).json({ error: 'not_found' });
+      if (result !== 'ok') return res.status(409).json({ error: result });
+      res.json({ order: await store.getOrder(req.params.number) });
+    } catch (err) {
+      failed(res, err);
+    }
+  });
+
+  app.get('/api/shop/admin/low-stock', async (req, res) => {
+    try {
+      if (!(await admin(req, res))) return;
+      res.json({ threshold: LOW_STOCK, variants: await store.lowStock(LOW_STOCK) });
+    } catch (err) {
+      failed(res, err);
+    }
+  });
+}
+
+// ------------------------------- The database -------------------------------
+
+const { shopOrders, shopOrderItems, shopOrderEvents, shopVariants, shopProducts } = schema;
+const iso = (d: Date | string) => (d instanceof Date ? d.toISOString() : new Date(d).toISOString());
+
+export const dbAdminStore: AdminStore = {
+  async listOrders({ status, q }) {
+    const filters = [];
+    if (status) filters.push(eq(shopOrders.status, status));
+    if (q) filters.push(or(ilike(shopOrders.number, `%${q}%`), ilike(shopOrders.email, `%${q}%`), ilike(shopOrders.shippingName, `%${q}%`)));
+    const rows = await getDb()
+      .select({
+        number: shopOrders.number,
+        status: shopOrders.status,
+        createdAt: shopOrders.createdAt,
+        email: shopOrders.email,
+        shippingName: shopOrders.shippingName,
+        totalCents: shopOrders.totalCents,
+        itemCount: sql<number>`coalesce((select sum(${shopOrderItems.quantity}) from ${shopOrderItems} where ${shopOrderItems.orderId} = ${shopOrders.id}), 0)::int`,
+      })
+      .from(shopOrders)
+      .where(filters.length ? and(...filters) : undefined)
+      .orderBy(desc(shopOrders.createdAt))
+      .limit(200);
+    return rows.map((r) => ({ ...r, number: r.number ?? '', status: r.status as OrderStatus, createdAt: iso(r.createdAt) }));
+  },
+
+  async getOrder(number) {
+    const db = getDb();
+    const [o] = await db.select().from(shopOrders).where(eq(shopOrders.number, number));
+    if (!o) return null;
+    const [items, history] = await Promise.all([
+      db
+        .select({ sku: shopOrderItems.sku, name: shopOrderItems.name, option: shopOrderItems.option, priceCents: shopOrderItems.priceCents, quantity: shopOrderItems.quantity })
+        .from(shopOrderItems)
+        .where(eq(shopOrderItems.orderId, o.id)),
+      db
+        .select({ at: shopOrderEvents.at, actor: shopOrderEvents.actor, action: shopOrderEvents.action, detail: shopOrderEvents.detail })
+        .from(shopOrderEvents)
+        .where(eq(shopOrderEvents.orderId, o.id))
+        .orderBy(asc(shopOrderEvents.at), asc(shopOrderEvents.id)),
+    ]);
+    return {
+      number: o.number ?? '',
+      status: o.status as OrderStatus,
+      createdAt: iso(o.createdAt),
+      email: o.email,
+      shippingName: o.shippingName,
+      totalCents: o.totalCents,
+      itemCount: items.reduce((n, i) => n + i.quantity, 0),
+      subtotalCents: o.subtotalCents,
+      shippingCents: o.shippingCents,
+      taxCents: o.taxCents,
+      shippingAddress: (o.shippingAddress as Record<string, unknown> | null) ?? null,
+      carrier: o.carrier,
+      trackingNumber: o.trackingNumber,
+      items,
+      history: history.map((h) => ({ ...h, at: iso(h.at) })),
+    };
+  },
+
+  async markShipped(number, carrier, tracking, actor) {
+    // Only a paid order (or one marked for attention) can be shipped, and the
+    // change and its history entry are one statement.
+    const shipped = await getDb().execute(sql`
+      with u as (
+        update ${shopOrders}
+        set status = 'shipped', carrier = ${carrier}, tracking_number = ${tracking}, shipped_at = now()
+        where number = ${number} and status in ('paid', 'needs_attention')
+        returning id
+      )
+      insert into ${shopOrderEvents} (order_id, actor, action, detail)
+      select id, ${actor}, 'shipped', ${JSON.stringify({ carrier, tracking })}::jsonb from u
+      returning order_id`);
+    if ((shipped.rows ?? []).length) return 'ok';
+    const [o] = await getDb().select({ status: shopOrders.status }).from(shopOrders).where(eq(shopOrders.number, number));
+    if (!o) return 'not_found';
+    return o.status === 'refunded' ? 'refunded' : 'already_shipped';
+  },
+
+  async lowStock(threshold) {
+    const rows = await getDb()
+      .select({
+        sku: shopVariants.sku,
+        productName: shopProducts.name,
+        option: shopVariants.option,
+        stockOnHand: shopVariants.stockOnHand,
+        heldQuantity: shopVariants.heldQuantity,
+      })
+      .from(shopVariants)
+      .innerJoin(shopProducts, eq(shopProducts.id, shopVariants.productId))
+      .where(
+        and(eq(shopVariants.active, true), eq(shopProducts.active, true), sql`${shopVariants.stockOnHand} - ${shopVariants.heldQuantity} <= ${threshold}`)
+      )
+      .orderBy(asc(sql`${shopVariants.stockOnHand} - ${shopVariants.heldQuantity}`), asc(shopProducts.name));
+    return rows.map((r) => ({ sku: r.sku, productName: r.productName, option: r.option, stockOnHand: r.stockOnHand, available: r.stockOnHand - r.heldQuantity }));
+  },
+};

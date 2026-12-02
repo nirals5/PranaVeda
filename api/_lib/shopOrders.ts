@@ -158,6 +158,10 @@ export const dbCheckoutStore: CheckoutStore = {
               held_quantity = case when (select status from old) = 'open' then greatest(0, v.held_quantity - l.q) else v.held_quantity end
           from l where v.sku = l.sku`),
         db.execute(sql`delete from ${schema.shopCarts} where user_id = ${checkout.userId}`),
+        // The order's history starts here (KAN-52): paid, or paid but needing attention.
+        db.execute(sql`
+          insert into ${schema.shopOrderEvents} (order_id, actor, action)
+          select id, 'stripe', ${status} from ${shopOrders} where stripe_session_id = ${order.stripeSessionId}`),
       ]);
       const [{ number }] = results[1] as { number: string | null }[];
       return { number: number ?? '', checkoutId };

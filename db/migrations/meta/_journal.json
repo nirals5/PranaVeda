@@ -134,6 +134,13 @@
       "when": 1796191913164,
       "tag": "0018_shop_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796197988455,
+      "tag": "0019_shop_order_events",
+      "breakpoints": true
     }
   ]
 }
