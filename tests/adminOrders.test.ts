@@ -81,13 +81,24 @@ describe('admin orders page', () => {
     expect(await screen.findByText(/only for the shop's admins/i)).toBeTruthy();
   });
 
-  it('shows orders to ship first, with number, buyer and total', async () => {
+  it('opens on all orders, with All as the first button', async () => {
     show();
     const row = await screen.findByRole('button', { name: /PV-1020/ });
     expect(row.textContent).toContain('Test Buyer');
     expect(row.textContent).toContain('$93');
-    expect(screen.queryByRole('button', { name: /PV-1013/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'To ship' }).getAttribute('aria-pressed')).toBe('true');
+    expect(await screen.findByRole('button', { name: /PV-1013/ })).toBeTruthy();
+    expect(calls.find((c) => c.url.startsWith('/api/shop/admin/orders'))?.url).toBe('/api/shop/admin/orders');
+    const all = screen.getByRole('button', { name: 'All' });
+    expect(all.getAttribute('aria-pressed')).toBe('true');
+    expect(all.parentElement!.firstElementChild).toBe(all);
+  });
+
+  it('shows only orders to ship under To ship', async () => {
+    show();
+    await screen.findByRole('button', { name: /PV-1013/ });
+    fireEvent.click(screen.getByRole('button', { name: 'To ship' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /PV-1013/ })).toBeNull());
+    expect(screen.getByRole('button', { name: /PV-1020/ })).toBeTruthy();
   });
 
   it('switches status and searches', async () => {

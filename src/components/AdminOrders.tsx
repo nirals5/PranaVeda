@@ -11,11 +11,11 @@ import { formatPrice } from './ShopView';
 // to print, and low stock.
 
 const TABS: { status: string; label: string }[] = [
+  { status: '', label: 'All' },
   { status: 'paid', label: 'To ship' },
   { status: 'needs_attention', label: 'Needs attention' },
   { status: 'shipped', label: 'Shipped' },
   { status: 'refunded', label: 'Refunded' },
-  { status: '', label: 'All' },
 ];
 const STATUS_LABEL: Record<string, string> = { paid: 'To ship', needs_attention: 'Needs attention', shipped: 'Shipped', refunded: 'Refunded' };
 const ACTION_LABEL: Record<string, string> = { paid: 'Paid', needs_attention: 'Paid, but the stock was gone', shipped: 'Shipped', refunded: 'Refunded' };
@@ -196,7 +196,7 @@ function PackingSlip({ order }: { order: OrderDetail }) {
 }
 
 export default function AdminOrders({ auth, signIn, print = () => window.print() }: Props) {
-  const [tab, setTab] = useState('paid');
+  const [tab, setTab] = useState('');
   const [query, setQuery] = useState('');
   const [orders, setOrders] = useState<OrderSummary[] | null>(null);
   const [forbidden, setForbidden] = useState(false);
