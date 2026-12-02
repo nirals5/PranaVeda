@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ExternalLink, ShoppingBag } from 'lucide-react';
+import { ExternalLink, Minus, Plus, ShoppingBag, X } from 'lucide-react';
 import type { PublicProduct, PublicShop, PublicVariant } from '../../api/_lib/shop';
+import type { CartApi } from '../hooks/useCart';
+import { cartCount, checkCart, MAX_QUANTITY } from '../lib/cart';
 
 // The Shop tab (KAN-40): PranaVeda's own products from /api/shop, as cards
 // that open in place. Until any product is live, the embedded skido2.com
@@ -145,6 +147,80 @@ function ProductCard({ product, open, onToggle, onAddToCart }: CardProps) {
   );
 }
 
+// The cart (KAN-49), opened in place at the top of the Shop tab. Prices and
+// stock are checked against what the shop sells now. Checkout is KAN-50.
+function CartPanel({ cart, shop, onQuantity, onRemove }: { cart: CartApi; shop: PublicShop; onQuantity: (sku: string, name: string, q: number) => void; onRemove: (sku: string, name: string) => void }) {
+  const check = checkCart(cart.lines, shop);
+  return (
+    <section aria-label="Your cart" className="bg-white/70 backdrop-blur-lg border border-white/80 rounded-[24px] shadow-[0_12px_32px_rgba(138,121,165,0.12)] p-4 sm:p-6 space-y-4">
+      <h2 className="text-xl font-serif text-[#2D3436]">Your cart</h2>
+      {check.lines.length === 0 && <p className="text-[14px] text-stone-500 font-sans">Your cart is empty.</p>}
+      {check.lines.length > 0 && (
+        <ul className="divide-y divide-stone-200/60">
+          {check.lines.map((line) => {
+            const blocked = line.problem === 'sold_out' || line.problem === 'gone';
+            return (
+              <li key={line.sku} className="flex gap-3 py-3 items-start">
+                <span className="w-16 h-16 flex-shrink-0 rounded-xl overflow-hidden bg-[#F5F3EF] relative">
+                  {line.photo && <img src={line.photo.url.replace(/\.webp$/, '-600.webp')} alt="" className="absolute inset-0 w-full h-full object-cover" />}
+                </span>
+                <span className="flex-1 min-w-0 space-y-1">
+                  <span className={`block text-[15px] font-serif leading-snug ${blocked ? 'text-stone-400' : 'text-[#2D3436]'}`}>{line.name}</span>
+                  {line.option && <span className="block text-[12.5px] font-sans text-stone-500">{line.option}</span>}
+                  {line.problem === 'sold_out' && <span className="block text-[12.5px] font-sans font-semibold text-[#7E4F41]">Sold out. Remove it to check out.</span>}
+                  {line.problem === 'gone' && <span className="block text-[12.5px] font-sans font-semibold text-[#7E4F41]">No longer in the shop. Remove it to check out.</span>}
+                  {line.problem === 'price_changed' && line.priceWasCents !== undefined && (
+                    <span className="block text-[12.5px] font-sans text-[#7E4F41]">Price changed from {formatPrice(line.priceWasCents)}</span>
+                  )}
+                  <span className="flex items-center gap-2 pt-1">
+                    <button
+                      onClick={() => onQuantity(line.sku, line.name, line.quantity - 1)}
+                      disabled={line.quantity <= 1 || blocked}
+                      aria-label={`One fewer ${line.name}`}
+                      className="w-7 h-7 rounded-full border border-stone-200 bg-white/80 flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="w-6 text-center text-[14px] font-sans" aria-label={`Quantity ${line.quantity}`}>{line.quantity}</span>
+                    <button
+                      onClick={() => onQuantity(line.sku, line.name, line.quantity + 1)}
+                      disabled={line.quantity >= MAX_QUANTITY || blocked}
+                      aria-label={`One more ${line.name}`}
+                      className="w-7 h-7 rounded-full border border-stone-200 bg-white/80 flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </span>
+                </span>
+                <span className="flex flex-col items-end gap-2">
+                  <span className="text-[14px] font-sans font-semibold text-[#2D3436]">{blocked ? '' : formatPrice(line.priceCents * line.quantity)}</span>
+                  <button onClick={() => onRemove(line.sku, line.name)} aria-label={`Remove ${line.name}`} className="text-stone-400 hover:text-[#7E4F41] cursor-pointer p-1">
+                    <X className="w-4 h-4" />
+                  </button>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {check.lines.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-200/60">
+          <p className="text-[15px] font-sans text-[#2D3436]">
+            <span className="text-stone-500 mr-2">Subtotal</span>
+            <span className="font-semibold">{formatPrice(check.subtotalCents)}</span>
+          </p>
+          <span className="flex items-center gap-3">
+            <span className="text-[12.5px] font-sans text-stone-500">Checkout opens soon.</span>
+            <button disabled className="py-2.5 px-6 rounded-full bg-[#71608E] text-white text-[14px] font-sans font-semibold disabled:bg-stone-300 disabled:cursor-not-allowed">
+              Checkout
+            </button>
+          </span>
+        </div>
+      )}
+    </section>
+  );
+}
+
 // The stopgap from KAN-37: skido2.com browsed in place. Its checkout refuses
 // to load inside another site, so buying goes through the link. Sandboxed
 // without top navigation, so the store can't take the person away.
@@ -171,8 +247,15 @@ function EmbeddedStore() {
   );
 }
 
-export default function ShopView({ onAddToCart }: { onAddToCart?: (product: PublicProduct, variant: PublicVariant) => void } = {}) {
+interface ShopViewProps {
+  cart?: CartApi;
+  onAddToCart?: (product: PublicProduct, variant: PublicVariant) => void;
+}
+
+export default function ShopView({ cart, onAddToCart }: ShopViewProps = {}) {
   const [shop, setShop] = useState<PublicShop | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [announce, setAnnounce] = useState('');
   const [failed, setFailed] = useState(false);
   const [category, setCategory] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -193,6 +276,15 @@ export default function ShopView({ onAddToCart }: { onAddToCart?: (product: Publ
 
   if (shop && shop.products.length === 0) return <EmbeddedStore />;
 
+  const add =
+    onAddToCart ??
+    (cart &&
+      ((product: PublicProduct, variant: PublicVariant) => {
+        cart.add({ sku: variant.sku, productId: product.id, priceCents: variant.priceCents });
+        setAnnounce(`Added ${product.name}${variant.option ? `, ${variant.option}` : ''} to your cart.`);
+      }));
+  const count = cart ? cartCount(cart.lines) : 0;
+
   const products = shop?.products.filter((p) => !category || p.category === category) ?? [];
   const chip = (active: boolean) =>
     `flex-shrink-0 py-1.5 px-4 rounded-full text-[13px] font-sans border transition-colors cursor-pointer ${
@@ -201,10 +293,44 @@ export default function ShopView({ onAddToCart }: { onAddToCart?: (product: Publ
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 pb-12 space-y-5">
-      <div className="space-y-1.5 px-1">
-        <h1 className="text-3xl sm:text-4xl font-serif text-[#2D3436]">Shop</h1>
-        <p className="text-[14px] text-stone-600 font-sans">Yoga bags, accessories and clothes, chosen for your practice.</p>
+      <div className="flex items-start justify-between gap-4 px-1">
+        <div className="space-y-1.5">
+          <h1 className="text-3xl sm:text-4xl font-serif text-[#2D3436]">Shop</h1>
+          <p className="text-[14px] text-stone-600 font-sans">Yoga bags, accessories and clothes, chosen for your practice.</p>
+        </div>
+        {cart && (
+          <button
+            onClick={() => setCartOpen(!cartOpen)}
+            aria-expanded={cartOpen}
+            aria-label={`Cart, ${count} ${count === 1 ? 'item' : 'items'}`}
+            className={`flex-shrink-0 inline-flex items-center gap-2 py-2 px-4 rounded-full border text-[14px] font-sans transition-colors cursor-pointer ${
+              cartOpen ? 'bg-[#8A79A5] border-[#8A79A5] text-white' : 'bg-white/70 border-white/80 text-stone-700 hover:border-[#8A79A5]'
+            }`}
+          >
+            <ShoppingBag className="w-4 h-4" aria-hidden="true" />
+            Cart
+            <span className={`min-w-5 h-5 px-1.5 rounded-full text-[11.5px] font-semibold flex items-center justify-center ${cartOpen ? 'bg-white/25' : 'bg-[#E8E1F2] text-[#71608E]'}`}>{count}</span>
+          </button>
+        )}
       </div>
+      <p role="status" className="sr-only">
+        {announce}
+      </p>
+
+      {cart && cartOpen && shop && (
+        <CartPanel
+          cart={cart}
+          shop={shop}
+          onQuantity={(sku, name, quantity) => {
+            cart.setQuantity(sku, quantity);
+            setAnnounce(`${name}: ${Math.max(1, Math.min(MAX_QUANTITY, quantity))} in your cart.`);
+          }}
+          onRemove={(sku, name) => {
+            cart.remove(sku);
+            setAnnounce(`Removed ${name} from your cart.`);
+          }}
+        />
+      )}
 
       {failed && <p className="text-center text-[14px] text-stone-500 font-sans py-10">The shop couldn't be loaded just now. Please try again later.</p>}
 
@@ -234,7 +360,7 @@ export default function ShopView({ onAddToCart }: { onAddToCart?: (product: Publ
               </div>
             ))}
           {products.map((p) => (
-            <ProductCard key={p.id} product={p} open={openId === p.id} onToggle={() => setOpenId(openId === p.id ? null : p.id)} onAddToCart={onAddToCart} />
+            <ProductCard key={p.id} product={p} open={openId === p.id} onToggle={() => setOpenId(openId === p.id ? null : p.id)} onAddToCart={add} />
           ))}
         </div>
       )}
