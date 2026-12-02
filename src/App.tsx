@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import { Sparkles, Mic, ArrowRight, HelpCircle, Flame, Wind, Droplet, Star, Play, RotateCcw, CheckCircle2, AlertCircle, Info, X, User } from 'lucide-react';
+import TabBar, { ProfileButton, type TabView } from './components/TabBar';
+import { Sparkles, Mic, ArrowRight, HelpCircle, Flame, Wind, Droplet, Star, Play, RotateCcw, CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 import PranaBackground from './components/PranaBackground';
 import Logo from './components/Logo';
 import VoiceModal from './components/VoiceModal';
@@ -65,6 +66,11 @@ export default function App() {
     const t = setTimeout(() => setShowAmritaHint(false), 5000);
     return () => clearTimeout(t);
   }, []);
+
+  const selectView = (view: TabView) => {
+    setCurrentView(view);
+    if (view === 'coach') setShowHome(false);
+  };
 
   const handleAmritaMouseEnter = () => {
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
@@ -270,109 +276,20 @@ export default function App() {
 
       {/* 2. Brand Header Panel */}
       <header className="w-full max-w-7xl mx-auto px-5 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 z-10 relative">
-        <button onClick={() => { setCurrentResult(null); setCurrentView('coach'); setShowHome(true); }} className="cursor-pointer" aria-label="Go to home">
-          <Logo size="md" />
-        </button>
-        
-        <div className="flex items-center gap-1 sm:gap-2 bg-white/40 p-1 rounded-2xl border border-white/60 shadow-xs w-full sm:w-auto max-w-full sm:max-w-none overflow-x-auto">
-          <div
-            className="relative"
-            onMouseEnter={handleAmritaMouseEnter}
-            onMouseLeave={handleAmritaMouseLeave}
-          >
-            <button
-              onClick={() => { setCurrentView('coach'); setShowHome(false); }}
-              className={`flex-1 sm:flex-none py-2 px-1.5 sm:px-5 rounded-xl text-[11px] sm:text-[14px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer ${
-                currentView === 'coach'
-                  ? 'bg-[#8A79A5]/90 text-white shadow-sm'
-                  : 'text-stone-550 hover:text-stone-900'
-              }`}
-            >
-              Ask Amrita
-            </button>
-            <AnimatePresence>
-              {showAmritaHint && (
-                <motion.p
-                  initial={{ opacity: 0, y: -4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.4, ease: 'easeInOut' }}
-                  className="absolute top-full left-0 mt-2 whitespace-nowrap text-[12px] sm:text-[14px] font-sans text-[#8A79A5] pointer-events-none"
-                >
-                  Amrita is your AI wellness companion.
-                </motion.p>
-              )}
-            </AnimatePresence>
-          </div>
-          
-          <button
-            onClick={() => setCurrentView('dosha')}
-            className={`flex-1 sm:flex-none py-2 px-1.5 sm:px-5 rounded-xl text-[11px] sm:text-[14px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer ${
-              currentView === 'dosha'
-                ? 'bg-[#8A79A5]/90 text-white shadow-sm'
-                : 'text-stone-550 hover:text-stone-900'
-            }`}
-          >
-            Dosha Profile
+        {/* On a phone the profile button sits beside the logo (KAN-43). */}
+        <div className="relative w-full sm:w-auto flex justify-center">
+          <button onClick={() => { setCurrentResult(null); setCurrentView('coach'); setShowHome(true); }} className="cursor-pointer" aria-label="Go to home">
+            <Logo size="md" />
           </button>
-
-          <button
-            onClick={() => setCurrentView('recovery')}
-            className={`flex-1 sm:flex-none py-2 px-1.5 sm:px-5 rounded-xl text-[11px] sm:text-[14px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer ${
-              currentView === 'recovery'
-                ? 'bg-[#8A79A5]/90 text-white shadow-sm'
-                : 'text-stone-550 hover:text-stone-900'
-            }`}
-          >
-            Recovery & Trends
-          </button>
-
-          <button
-            onClick={() => setCurrentView('flows')}
-            className={`flex-1 sm:flex-none py-2 px-1.5 sm:px-5 rounded-xl text-[11px] sm:text-[14px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer ${
-              currentView === 'flows'
-                ? 'bg-[#8A79A5]/90 text-white shadow-sm'
-                : 'text-stone-550 hover:text-stone-900'
-            }`}
-          >
-            Flows
-          </button>
-
-          <button
-            onClick={() => setCurrentView('explore')}
-            className={`flex-1 sm:flex-none py-2 px-1.5 sm:px-5 rounded-xl text-[11px] sm:text-[14px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer ${
-              currentView === 'explore'
-                ? 'bg-[#8A79A5]/90 text-white shadow-sm'
-                : 'text-stone-550 hover:text-stone-900'
-            }`}
-          >
-            Explore
-          </button>
-
-          <button
-            onClick={() => setCurrentView('shop')}
-            className={`flex-1 sm:flex-none py-2 px-1.5 sm:px-5 rounded-xl text-[11px] sm:text-[14px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer ${
-              currentView === 'shop'
-                ? 'bg-[#8A79A5]/90 text-white shadow-sm'
-                : 'text-stone-550 hover:text-stone-900'
-            }`}
-          >
-            Shop
-          </button>
-
-          <button
-            onClick={() => setCurrentView('profile')}
-            aria-label="Profile and connectors"
-            title="Profile and connectors"
-            className={`flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-xl transition-all cursor-pointer ${
-              currentView === 'profile'
-                ? 'bg-[#8A79A5]/90 text-white shadow-sm'
-                : 'text-stone-550 hover:text-stone-900'
-            }`}
-          >
-            <User className="w-4 h-4" />
-          </button>
+          <ProfileButton current={currentView} onSelect={selectView} className="flex sm:hidden absolute right-0 top-1/2 -translate-y-1/2 bg-white/40 border border-white/60" />
         </div>
+
+        <TabBar
+          current={currentView}
+          onSelect={selectView}
+          amritaHint={showAmritaHint}
+          onAmritaHover={(over) => (over ? handleAmritaMouseEnter() : handleAmritaMouseLeave())}
+        />
       </header>
 
       {/* 3. Main Central App Area */}
