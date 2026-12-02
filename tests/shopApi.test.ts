@@ -1,0 +1,161 @@
+import express from 'express';
+import request from 'supertest';
+import { describe, expect, it, vi } from 'vitest';
+import { LOW_STOCK, publicShop, registerShopRoute, stockState, type ShopRows } from '../api/_lib/shop.js';
+
+// KAN-39: GET /api/shop, what the Shop tab reads. The database is faked.
+
+const product = (id: string, over: Partial<ShopRows['products'][number]> = {}): ShopRows['products'][number] => ({
+  id,
+  name: id,
+  categoryId: 'bags',
+  description: null,
+  active: true,
+  sortOrder: 1,
+  ...over,
+});
+const variant = (sku: string, productId: string, over: Partial<ShopRows['variants'][number]> = {}): ShopRows['variants'][number] => ({
+  sku,
+  productId,
+  option: null,
+  priceCents: 5200,
+  compareAtCents: null,
+  stockOnHand: 10,
+  costCents: 2200,
+  supplierSku: 'SK-1',
+  active: true,
+  position: 1,
+  ...over,
+});
+
+const rows = (): ShopRows => ({
+  categories: [
+    { id: 'clothes', name: 'Clothes', sortOrder: 2 },
+    { id: 'bags', name: 'Yoga bags', sortOrder: 1 },
+    { id: 'empty', name: 'Nothing here', sortOrder: 3 },
+  ],
+  products: [
+    product('om-tee', { categoryId: 'clothes', sortOrder: 2, description: 'Soft cotton.' }),
+    product('leo-bag', { sortOrder: 1 }),
+    product('old-bag', { active: false }),
+    product('sold-out-bag', { sortOrder: 3 }),
+  ],
+  variants: [
+    variant('TEE-M', 'om-tee', { option: 'M', priceCents: 2500, compareAtCents: 3000, stockOnHand: 2, position: 1 }),
+    variant('TEE-L', 'om-tee', { option: 'L', priceCents: 2500, compareAtCents: 3000, stockOnHand: 0, position: 2 }),
+    variant('TEE-XL', 'om-tee', { option: 'XL', active: false, position: 3 }),
+    variant('LEO', 'leo-bag'),
+    variant('OLD', 'old-bag'),
+    variant('GONE', 'sold-out-bag', { stockOnHand: 0 }),
+  ],
+  images: [
+    { productId: 'leo-bag', position: 2, url: 'https://media.pranaveda.app/shop/leo-2.webp', altText: 'Leo, side' },
+    { productId: 'leo-bag', position: 1, url: 'https://media.pranaveda.app/shop/leo-1.webp', altText: 'Leo, front' },
+  ],
+});
+
+describe('stock state', () => {
+  it('says in stock, low or out, never the exact count', () => {
+    expect(stockState(0)).toBe('out');
+    expect(stockState(-1)).toBe('out');
+    expect(stockState(1)).toBe('low');
+    expect(stockState(LOW_STOCK)).toBe('low');
+    expect(stockState(LOW_STOCK + 1)).toBe('in');
+  });
+});
+
+describe('the public shop', () => {
+  it('lists only active products, in sheet order, with their photos in order', () => {
+    const shop = publicShop(rows());
+    expect(shop.products.map((p) => p.id)).toEqual(['leo-bag', 'om-tee', 'sold-out-bag']);
+    expect(shop.products[0].images).toEqual([
+      { url: 'https://media.pranaveda.app/shop/leo-1.webp', alt: 'Leo, front' },
+      { url: 'https://media.pranaveda.app/shop/leo-2.webp', alt: 'Leo, side' },
+    ]);
+  });
+
+  it('gives prices in cents, sale prices, and options in order, leaving out inactive ones', () => {
+    const tee = publicShop(rows()).products.find((p) => p.id === 'om-tee')!;
+    expect(tee.description).toBe('Soft cotton.');
+    expect(tee.variants).toEqual([
+      { sku: 'TEE-M', option: 'M', priceCents: 2500, compareAtCents: 3000, stock: 'low' },
+      { sku: 'TEE-L', option: 'L', priceCents: 2500, compareAtCents: 3000, stock: 'out' },
+    ]);
+    expect(tee.stock).toBe('low');
+  });
+
+  it('marks a product out of stock when no option can be bought', () => {
+    expect(publicShop(rows()).products.find((p) => p.id === 'sold-out-bag')!.stock).toBe('out');
+  });
+
+  it('never sends cost, supplier codes or exact stock', () => {
+    const json = JSON.stringify(publicShop(rows()));
+    for (const secret of ['cost', 'supplier', 'SK-1', 'stockOnHand', '2200']) expect(json).not.toContain(secret);
+  });
+
+  it('lists only categories that have something in them, in order', () => {
+    expect(publicShop(rows()).categories).toEqual([
+      { id: 'bags', name: 'Yoga bags' },
+      { id: 'clothes', name: 'Clothes' },
+    ]);
+  });
+});
+
+describe('GET /api/shop', () => {
+  const appWith = (load: () => Promise<ShopRows>, now?: () => number) => {
+    const app = express();
+    registerShopRoute(app, load, now);
+    return app;
+  };
+
+  it('serves the shop with a short public cache', async () => {
+    const res = await request(appWith(async () => rows())).get('/api/shop');
+    expect(res.status).toBe(200);
+    expect(res.body.products).toHaveLength(3);
+    expect(res.headers['cache-control']).toMatch(/public/);
+    expect(res.headers['cache-control']).toMatch(/max-age=\d+/);
+  });
+
+  it('reads the database at most once a minute', async () => {
+    let t = 0;
+    const load = vi.fn(async () => rows());
+    const app = appWith(load, () => t);
+    await request(app).get('/api/shop');
+    t += 30_000;
+    await request(app).get('/api/shop');
+    expect(load).toHaveBeenCalledTimes(1);
+    t += 31_000;
+    await request(app).get('/api/shop');
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps serving the last good copy when the database fails', async () => {
+    let t = 0;
+    let fail = false;
+    const app = appWith(async () => {
+      if (fail) throw new Error('database down');
+      return rows();
+    }, () => t);
+    await request(app).get('/api/shop');
+    fail = true;
+    t += 120_000;
+    const res = await request(app).get('/api/shop');
+    expect(res.status).toBe(200);
+    expect(res.body.products).toHaveLength(3);
+  });
+
+  it('answers 503 without a copy, and tries again on the next request', async () => {
+    let fail = true;
+    const load = vi.fn(async () => {
+      if (fail) throw new Error('database down');
+      return rows();
+    });
+    const app = appWith(load);
+    const res = await request(app).get('/api/shop');
+    expect(res.status).toBe(503);
+    expect(res.headers['cache-control']).toMatch(/no-store/);
+    expect(res.body.error).toBeTruthy();
+    fail = false;
+    expect((await request(app).get('/api/shop')).status).toBe(200);
+  });
+});

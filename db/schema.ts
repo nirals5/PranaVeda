@@ -719,3 +719,82 @@ export const practiceSourceText = pgTable('practice_source_text', {
   cautionNotes: text('caution_notes'),
   steps: text('steps'),
 });
+
+// ================================ Shop (KAN-38) ================================
+//
+// PranaVeda's own store. The "PranaVeda – Shop Library" sheet is where products
+// are edited; `npm run shop:import` copies it here (db/shop/). Prices are whole
+// cents. Products and variants dropped from the sheet are made inactive, never
+// deleted, so orders (KAN-50) can always point at what was bought.
+
+export const shopImports = pgTable('shop_imports', {
+  id: serial('id').primaryKey(),
+  importedAt: timestamptz('imported_at').notNull().defaultNow(),
+  fileName: text('file_name').notNull(),
+  fileSha256: text('file_sha256').notNull(),
+  counts: jsonb('counts').notNull(),
+  warnings: jsonb('warnings').notNull(),
+});
+
+export const shopCategories = pgTable('shop_categories', {
+  id: text('id').primaryKey(), // bags, clothes…
+  name: text('name').notNull(),
+  sortOrder: integer('sort_order').notNull(),
+});
+
+export const shopProducts = pgTable(
+  'shop_products',
+  {
+    id: text('id').primaryKey(), // URL-safe slug, e.g. leo-block-bag
+    name: text('name').notNull(),
+    // Not a foreign key: a category can leave the sheet while an inactive
+    // product still names it.
+    categoryId: text('category_id').notNull(),
+    description: text('description'),
+    active: boolean('active').notNull(),
+    sortOrder: integer('sort_order').notNull(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [index('shop_products_category_idx').on(t.categoryId)]
+);
+
+// What is actually bought: one row per size or colour, or one row for a
+// product without options.
+export const shopVariants = pgTable(
+  'shop_variants',
+  {
+    sku: text('sku').primaryKey(),
+    productId: text('product_id')
+      .notNull()
+      .references(() => shopProducts.id),
+    option: text('option'), // "M", "Blue"; null for a product without options
+    priceCents: integer('price_cents').notNull(),
+    compareAtCents: integer('compare_at_cents'), // the crossed-out price during a sale
+    // Stock: the sheet's number at the last import, and what is left now.
+    // Orders lower stock_on_hand; an import resets it only when the sheet's
+    // number changed (db/shop/parse.ts, nextStock).
+    sheetStock: integer('sheet_stock').notNull(),
+    stockOnHand: integer('stock_on_hand').notNull(),
+    // Never sent to customers.
+    costCents: integer('cost_cents'),
+    supplierSku: text('supplier_sku'),
+    weightGrams: integer('weight_grams'),
+    active: boolean('active').notNull(),
+    position: integer('position').notNull(), // order within the product
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [index('shop_variants_product_idx').on(t.productId)]
+);
+
+export const shopProductImages = pgTable(
+  'shop_product_images',
+  {
+    productId: text('product_id')
+      .notNull()
+      .references(() => shopProducts.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    url: text('url').notNull(), // on media.pranaveda.app
+    altText: text('alt_text').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.productId, t.position] })]
+);

@@ -1,0 +1,259 @@
+// Turns the Shop Library sheet (one string grid per tab) into rows for the
+// shop tables, checking everything first. Errors block the import; warnings
+// are recorded with it. Pure: no files, no database.
+
+export type Tabs = Record<string, string[][]>;
+
+export interface Category {
+  id: string;
+  name: string;
+  sortOrder: number;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  categoryId: string;
+  description: string | null;
+  active: boolean;
+  sortOrder: number;
+}
+
+export interface Variant {
+  sku: string;
+  productId: string;
+  option: string | null;
+  priceCents: number;
+  compareAtCents: number | null;
+  sheetStock: number; // the sheet's number; see nextStock for what is on hand
+  costCents: number | null;
+  supplierSku: string | null;
+  weightGrams: number | null;
+  active: boolean;
+  position: number;
+}
+
+export interface Image {
+  productId: string;
+  url: string;
+  altText: string;
+  position: number;
+}
+
+export interface ShopLibrary {
+  categories: Category[];
+  products: Product[];
+  variants: Variant[];
+  images: Image[];
+}
+
+export interface ParseResult {
+  library: ShopLibrary;
+  errors: string[];
+  warnings: string[];
+}
+
+// The exact headers each tab must have, in order. A renamed or added column
+// stops the import until this file is updated, rather than being dropped.
+export const HEADERS = {
+  Categories: ['category_id', 'name', 'sort_order'],
+  Products: ['product_id', 'name', 'category_id', 'description', 'active', 'sort_order'],
+  Variants: ['sku', 'product_id', 'option', 'price', 'compare_at_price', 'stock', 'cost', 'supplier_sku', 'weight_grams', 'active'],
+  Images: ['product_id', 'url', 'alt_text', 'position'],
+} as const;
+
+type Tab = keyof typeof HEADERS;
+type Row<T extends Tab> = Record<(typeof HEADERS)[T][number], string> & { line: number };
+
+// Photos are served from PranaVeda's own media host, never hot-linked.
+export const IMAGE_ORIGIN = 'https://media.pranaveda.app/';
+
+const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const YES_NO: Record<string, boolean> = { Yes: true, No: false };
+
+const blank = (s: string) => (s.trim() === '' ? null : s.trim());
+
+// "$52", "52", "52.5", "$1,234.56" → cents. Anything else, zero or negative → null.
+export function parsePrice(value: string): number | null {
+  const s = value.trim().replace(/^\$/, '');
+  if (!/^(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/.test(s)) return null;
+  const [whole, fraction = ''] = s.replace(/,/g, '').split('.');
+  const cents = parseInt(whole, 10) * 100 + parseInt(fraction.padEnd(2, '0'), 10);
+  return cents > 0 ? cents : null;
+}
+
+const wholeNumber = (value: string): number | null => (/^\d+(\.0+)?$/.test(value.trim()) ? parseInt(value, 10) : null);
+
+// What stock an import leaves on hand. The sheet's number is only applied
+// when it changed since the last import (a delivery or a recount), so units
+// sold between imports aren't put back.
+export function nextStock(existing: { sheetStock: number; stockOnHand: number } | undefined, sheetStock: number): number {
+  if (!existing || existing.sheetStock !== sheetStock) return sheetStock;
+  return existing.stockOnHand;
+}
+
+export function parseShopLibrary(tabs: Tabs): ParseResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const library: ShopLibrary = { categories: [], products: [], variants: [], images: [] };
+
+  const rows = <T extends Tab>(tab: T): Row<T>[] => {
+    const grid = tabs[tab];
+    if (!grid) {
+      errors.push(`Tab "${tab}" is missing.`);
+      return [];
+    }
+    const expected = HEADERS[tab] as readonly string[];
+    const header = (grid[0] ?? []).map((h) => h.trim());
+    while (header.length > expected.length && header[header.length - 1] === '') header.pop();
+    if (header.join('|') !== expected.join('|')) {
+      errors.push(`${tab}: columns are [${header.join(', ')}], expected [${expected.join(', ')}].`);
+      return [];
+    }
+    return grid
+      .map((cells, i) => ({ cells, line: i + 1 }))
+      .slice(1)
+      .filter(({ cells }) => cells.some((c) => c.trim() !== ''))
+      .map(({ cells, line }) => {
+        const row = { line } as Row<T>;
+        expected.forEach((h, i) => ((row as Record<string, unknown>)[h] = (cells[i] ?? '').trim()));
+        return row;
+      });
+  };
+
+  const yesNo = (value: string, where: string): boolean | undefined => {
+    if (Object.hasOwn(YES_NO, value)) return YES_NO[value];
+    errors.push(`${where}: unknown active "${value}" (expected Yes or No).`);
+    return undefined;
+  };
+  const order = (value: string, where: string, what: string, fallback: number): number => {
+    if (value === '') return fallback;
+    const n = wholeNumber(value);
+    if (n === null) errors.push(`${where}: ${what} "${value}" is not a whole number.`);
+    return n ?? fallback;
+  };
+  const id = (value: string, where: string, what: string, seen: Set<string>): boolean => {
+    if (!value) {
+      errors.push(`${where}: ${what} is required.`);
+      return false;
+    }
+    if (!ID.test(value)) {
+      errors.push(`${where}: ${what} "${value}" must be lower-case letters, digits and single dashes (e.g. leo-block-bag).`);
+      return false;
+    }
+    if (seen.has(value)) {
+      errors.push(`${where}: ${what} "${value}" is used twice.`);
+      return false;
+    }
+    seen.add(value);
+    return true;
+  };
+
+  // Categories
+  const categoryIds = new Set<string>();
+  for (const r of rows('Categories')) {
+    const where = `Categories row ${r.line}`;
+    if (!id(r.category_id, where, 'category_id', categoryIds)) continue;
+    if (!r.name) errors.push(`${where}: name is required.`);
+    library.categories.push({ id: r.category_id, name: r.name, sortOrder: order(r.sort_order, where, 'sort_order', r.line) });
+  }
+
+  // Products
+  const productIds = new Set<string>();
+  for (const r of rows('Products')) {
+    const where = `Products row ${r.line}`;
+    // Every field is checked even when the id is bad, so one run lists all problems.
+    const idOk = id(r.product_id, where, 'product_id', productIds);
+    if (!r.name) errors.push(`${where}: name is required.`);
+    if (tabs.Categories && !categoryIds.has(r.category_id)) errors.push(`${where}: unknown category "${r.category_id}" (add it to the Categories tab).`);
+    const active = yesNo(r.active, where);
+    if (!idOk || active === undefined) continue;
+    library.products.push({
+      id: r.product_id,
+      name: r.name,
+      categoryId: r.category_id,
+      description: blank(r.description),
+      active,
+      sortOrder: order(r.sort_order, where, 'sort_order', r.line),
+    });
+  }
+
+  // Variants
+  const skus = new Set<string>();
+  rows('Variants').forEach((r, i) => {
+    const where = `Variants row ${r.line}`;
+    if (!r.sku) {
+      errors.push(`${where}: sku is required.`);
+      return;
+    }
+    if (skus.has(r.sku)) {
+      errors.push(`${where}: sku "${r.sku}" is used twice.`);
+      return;
+    }
+    skus.add(r.sku);
+    if (tabs.Products && !productIds.has(r.product_id)) errors.push(`${where}: unknown product "${r.product_id}".`);
+    const priceCents = parsePrice(r.price);
+    if (priceCents === null) errors.push(`${where}: price "${r.price}" must be an amount above zero, like 52 or 52.50.`);
+    let compareAtCents: number | null = null;
+    if (r.compare_at_price) {
+      compareAtCents = parsePrice(r.compare_at_price);
+      if (compareAtCents === null) errors.push(`${where}: compare_at_price "${r.compare_at_price}" must be an amount, like 60.`);
+      else if (priceCents !== null && compareAtCents <= priceCents)
+        errors.push(`${where}: compare_at_price ${r.compare_at_price} must be more than the price ${r.price} (it's the crossed-out price during a sale).`);
+    }
+    const sheetStock = wholeNumber(r.stock);
+    if (sheetStock === null) errors.push(`${where}: stock "${r.stock}" must be a whole number, 0 or more.`);
+    let costCents: number | null = null;
+    if (r.cost) {
+      costCents = parsePrice(r.cost);
+      if (costCents === null) errors.push(`${where}: cost "${r.cost}" must be an amount, like 22.50.`);
+    }
+    let weightGrams: number | null = null;
+    if (r.weight_grams) {
+      weightGrams = wholeNumber(r.weight_grams);
+      if (weightGrams === null) errors.push(`${where}: weight_grams "${r.weight_grams}" must be a whole number.`);
+    }
+    const active = yesNo(r.active, where);
+    if (priceCents === null || sheetStock === null || active === undefined) return;
+    library.variants.push({
+      sku: r.sku,
+      productId: r.product_id,
+      option: blank(r.option),
+      priceCents,
+      compareAtCents,
+      sheetStock,
+      costCents,
+      supplierSku: blank(r.supplier_sku),
+      weightGrams,
+      active,
+      position: i + 1,
+    });
+  });
+
+  // Images
+  const imageKeys = new Set<string>();
+  for (const r of rows('Images')) {
+    const where = `Images row ${r.line}`;
+    if (tabs.Products && !productIds.has(r.product_id)) errors.push(`${where}: unknown product "${r.product_id}".`);
+    if (!r.url.startsWith(IMAGE_ORIGIN) || /\s/.test(r.url)) errors.push(`${where}: url must be a photo on ${IMAGE_ORIGIN} (got "${r.url}").`);
+    if (!r.alt_text) errors.push(`${where}: alt_text is required (it's what screen readers say).`);
+    const position = wholeNumber(r.position);
+    if (position === null) {
+      errors.push(`${where}: position "${r.position}" must be a whole number.`);
+      continue;
+    }
+    const key = `${r.product_id}#${position}`;
+    if (imageKeys.has(key)) errors.push(`${where}: ${r.product_id} already has a photo at position ${position}.`);
+    imageKeys.add(key);
+    library.images.push({ productId: r.product_id, url: r.url, altText: r.alt_text, position });
+  }
+
+  // An active product nobody can buy.
+  for (const p of library.products) {
+    if (p.active && !library.variants.some((v) => v.productId === p.id && v.active)) {
+      warnings.push(`Product "${p.id}" is active but has no active variant, so it shows as unavailable.`);
+    }
+  }
+
+  return { library, errors, warnings };
+}

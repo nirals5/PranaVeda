@@ -1,0 +1,147 @@
+import type { Express } from 'express';
+import { asc, eq, inArray } from 'drizzle-orm';
+import { getDb, schema } from './db.js';
+
+// PranaVeda's own store (KAN-38). GET /api/shop serves the active products
+// from the shop tables, which `npm run shop:import` fills from the Shop
+// Library sheet. Customers see prices and whether something is in stock,
+// never cost, supplier codes or exact stock counts.
+
+// At or under this many left, a variant shows as "Only a few left".
+export const LOW_STOCK = 3;
+
+// Read at most this often per server instance.
+const TTL_MS = 60 * 1000;
+
+export type StockState = 'in' | 'low' | 'out';
+
+export const stockState = (onHand: number): StockState => (onHand <= 0 ? 'out' : onHand <= LOW_STOCK ? 'low' : 'in');
+
+export interface ShopRows {
+  categories: Pick<typeof schema.shopCategories.$inferSelect, 'id' | 'name' | 'sortOrder'>[];
+  products: Pick<typeof schema.shopProducts.$inferSelect, 'id' | 'name' | 'categoryId' | 'description' | 'active' | 'sortOrder'>[];
+  variants: Pick<
+    typeof schema.shopVariants.$inferSelect,
+    'sku' | 'productId' | 'option' | 'priceCents' | 'compareAtCents' | 'stockOnHand' | 'costCents' | 'supplierSku' | 'active' | 'position'
+  >[];
+  images: Pick<typeof schema.shopProductImages.$inferSelect, 'productId' | 'position' | 'url' | 'altText'>[];
+}
+
+export interface PublicVariant {
+  sku: string;
+  option: string | null;
+  priceCents: number;
+  compareAtCents: number | null;
+  stock: StockState;
+}
+
+export interface PublicProduct {
+  id: string;
+  name: string;
+  category: string;
+  description: string | null;
+  images: { url: string; alt: string }[];
+  variants: PublicVariant[];
+  stock: StockState; // the best of its variants
+}
+
+export interface PublicShop {
+  categories: { id: string; name: string }[];
+  products: PublicProduct[];
+}
+
+const RANK: Record<StockState, number> = { in: 2, low: 1, out: 0 };
+
+// Only what the Shop tab shows, picked field by field so nothing private
+// rides along.
+export function publicShop(rows: ShopRows): PublicShop {
+  const products = rows.products
+    .filter((p) => p.active)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
+    .map((p): PublicProduct => {
+      const variants = rows.variants
+        .filter((v) => v.productId === p.id && v.active)
+        .sort((a, b) => a.position - b.position)
+        .map((v) => ({ sku: v.sku, option: v.option, priceCents: v.priceCents, compareAtCents: v.compareAtCents, stock: stockState(v.stockOnHand) }));
+      const images = rows.images
+        .filter((i) => i.productId === p.id)
+        .sort((a, b) => a.position - b.position)
+        .map((i) => ({ url: i.url, alt: i.altText }));
+      const stock = variants.reduce<StockState>((best, v) => (RANK[v.stock] > RANK[best] ? v.stock : best), 'out');
+      return { id: p.id, name: p.name, category: p.categoryId, description: p.description, images, variants, stock };
+    });
+  const used = new Set(products.map((p) => p.category));
+  const categories = rows.categories
+    .filter((c) => used.has(c.id))
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((c) => ({ id: c.id, name: c.name }));
+  return { categories, products };
+}
+
+// Active products and everything they need, in four small reads.
+export async function loadShopRows(): Promise<ShopRows> {
+  const db = getDb();
+  const { shopCategories, shopProducts, shopVariants, shopProductImages } = schema;
+  const products = await db
+    .select({
+      id: shopProducts.id,
+      name: shopProducts.name,
+      categoryId: shopProducts.categoryId,
+      description: shopProducts.description,
+      active: shopProducts.active,
+      sortOrder: shopProducts.sortOrder,
+    })
+    .from(shopProducts)
+    .where(eq(shopProducts.active, true))
+    .orderBy(asc(shopProducts.sortOrder));
+  const ids = products.map((p) => p.id);
+  if (!ids.length) return { categories: [], products, variants: [], images: [] };
+  const [categories, variants, images] = await Promise.all([
+    db.select({ id: shopCategories.id, name: shopCategories.name, sortOrder: shopCategories.sortOrder }).from(shopCategories),
+    db
+      .select({
+        sku: shopVariants.sku,
+        productId: shopVariants.productId,
+        option: shopVariants.option,
+        priceCents: shopVariants.priceCents,
+        compareAtCents: shopVariants.compareAtCents,
+        stockOnHand: shopVariants.stockOnHand,
+        costCents: shopVariants.costCents,
+        supplierSku: shopVariants.supplierSku,
+        active: shopVariants.active,
+        position: shopVariants.position,
+      })
+      .from(shopVariants)
+      .where(inArray(shopVariants.productId, ids)),
+    db
+      .select({ productId: shopProductImages.productId, position: shopProductImages.position, url: shopProductImages.url, altText: shopProductImages.altText })
+      .from(shopProductImages)
+      .where(inArray(shopProductImages.productId, ids)),
+  ]);
+  return { categories, products, variants, images };
+}
+
+// GET /api/shop. A read is reused for a minute. When the database fails, the
+// last good copy is served; with no copy yet the answer is 503 and the next
+// request tries again.
+export function registerShopRoute(app: Express, load: () => Promise<ShopRows> = loadShopRows, now: () => number = Date.now) {
+  let copy: { shop: PublicShop; at: number } | undefined;
+  app.get('/api/shop', async (_req, res) => {
+    if (!copy || now() - copy.at >= TTL_MS) {
+      try {
+        copy = { shop: publicShop(await load()), at: now() };
+      } catch (err) {
+        console.error('[shop] could not read the shop tables', err);
+        if (!copy) {
+          res.setHeader('Cache-Control', 'no-store');
+          res.status(503).json({ error: 'The shop is unavailable right now. Please try again shortly.' });
+          return;
+        }
+        // Serve the old copy and wait another minute before asking again.
+        copy = { ...copy, at: now() };
+      }
+    }
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=300');
+    res.json(copy.shop);
+  });
+}
