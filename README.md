@@ -444,6 +444,89 @@ Pose images and Niral's room scenes are referenced as site paths (`/poses/cobra.
 
 `GET /api/dosha-guide` returns the classical balancing reference shown on the Dosha Profile screen (qualities, diet, daily rhythm, practice and breath per dosha). The website imports the same file (`api/_lib/doshaGuide.ts`), so the text has one home.
 
+### Shop (KAN-38)
+
+PranaVeda sells products it stocks itself, starting with SkiD O2's range, and takes payment with Stripe. The epic is [KAN-38](https://tanvirsha.atlassian.net/browse/KAN-38); each story below has its own ticket with its test cases.
+
+Until at least one product is live, the Shop tab keeps showing the embedded SkiD O2 store, so the live site doesn't change until the shop is ready. KAN-41 removes the embedded store at launch.
+
+#### Settings
+
+| Setting | What it's for |
+|---|---|
+| `STRIPE_SECRET_KEY` | Stripe's secret key: `sk_test_…` in `.env` for local work, the live key only in Vercel. Never in website code (a test checks this). |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret for `POST /api/shop/stripe-webhook`. Locally it comes from `stripe listen` (see below). In Vercel it comes from the webhook endpoint set up in Stripe's dashboard. Without it, the webhook answers 503. |
+| `SHOP_ADMIN_EMAILS` | Comma-separated emails that can open `/admin/orders`. Case and spaces don't matter. The person has to sign in to PranaVeda with that Google or Apple account. |
+| `SHOP_MEDIA_BASE` | Local preview only: `/shop-media/` serves product photos from `shop-seed/photos` before they're uploaded to `media.pranaveda.app`. |
+
+#### Products: the Shop Library workbook (KAN-39, KAN-48)
+
+The Shop Library workbook is the source of truth, like the Food and Practice Libraries. It has four tabs, each with exactly these columns, in this order (`db/shop/parse.ts`):
+
+| Tab | Columns |
+|---|---|
+| Categories | `category_id`, `name`, `sort_order` |
+| Products | `product_id`, `name`, `category_id`, `description`, `active`, `sort_order` |
+| Variants | `sku`, `product_id`, `option`, `price`, `compare_at_price`, `stock`, `cost`, `supplier_sku`, `weight_grams`, `active` |
+| Images | `product_id`, `url`, `alt_text`, `position` |
+
+- `npm run shop:import -- <file.xlsx> [--dry-run]` checks the workbook and loads it. Errors stop the import; warnings are saved with it. A variant's stock is only reset when its `stock` number in the sheet has changed since the last import, so an import never undoes sales. Stock held by open checkouts is never touched. Photos must be on `https://media.pranaveda.app/`.
+- **To change stock or prices**, edit the workbook and import it again.
+- `npm run shop:seed [-- --out <dir>] [--upload]` built the first workbook from skido2.com's public store (`db/shop/seed-from-skido2.ts`), with photos converted to WebP (macOS only: it uses `sips` and `cwebp`). Every product starts hidden with stock 0, and a Review tab lists what needs checking. skido2.com's prices aren't reliable (some are $0, and some are rupees shown as dollars), so prices are set by hand (KAN-42). `--upload` puts the photos on R2, and waits on SkiD O2's permission (KAN-44). `shop-seed/` is git-ignored.
+
+`GET /api/shop` returns live categories, products, options and photos, with how many of each are available (stock minus what's held). It's cached for a minute. Three or fewer left counts as low stock.
+
+#### Cart and checkout (KAN-40, KAN-49, KAN-50)
+
+- The cart is kept in the browser (`pranaveda_cart`). Signed in, it's also saved to the account (`GET`/`PUT /api/shop/cart`). On first sign-in the two carts are merged, and on sign-out the browser's cart is emptied.
+- `POST /api/shop/checkout` prices the cart from the database (never from the browser) and holds the stock for 31 minutes. The hold is one all-or-nothing statement, so two buyers can't both get the last unit. It then opens a Stripe Checkout page. Shipping is US only: Standard $8, free at $75 or more, and Express $20 (`SHIPPING` in `api/_lib/shopCheckout.ts`; placeholder rates).
+- The Stripe webhook turns a paid checkout into an order numbered PV-1001, PV-1002 and so on. It takes the stock, empties the signed-in buyer's saved cart, and releases holds on checkouts that expire. Each Stripe event is handled once (`shop_stripe_events`), however many times Stripe sends it. If a payment arrives after its hold ran out and the stock has since gone, the order is still made, marked "needs attention".
+- After paying, the buyer comes back to `?shop_order=`, which shows the order number once the webhook has made the order (`GET /api/shop/order`).
+
+#### Admin orders page (KAN-52, KAN-53)
+
+`/admin/orders` is for the people in `SHOP_ADMIN_EMAILS`. It opens on all orders, with tabs for To ship, Needs attention, Shipped and Refunded, and search by order number, email or name.
+
+- **Mark shipped** records the carrier and tracking number. USPS, UPS and FedEx tracking numbers become links.
+- **Print packing slip** prints the items and address, without prices.
+- **Return received** records how many of each item came back. Items marked back in stock are added to stock; untick that for damaged items. A return can't exceed what's still out.
+- **Low stock** lists what has three or fewer left.
+- Each order keeps a history of who did what and when (`shop_order_events`).
+
+**Refunds are made in Stripe's dashboard**, and PranaVeda follows along through the webhook:
+
+- `charge.refunded`: a full refund marks the order Refunded. A partial refund records the amount and leaves the status as it was. Stripe sends the running total, so several partial refunds add up correctly.
+- `charge.dispute.created`: marks the order Needs attention and alerts the store. Respond to the dispute in Stripe's dashboard.
+- The buyer's refund email and the store's dispute alert go through `api/_lib/shopNotify.ts`. **They only go to the server log until KAN-51 adds email.**
+
+#### Trying it locally with Stripe test mode
+
+1. Put the test key in `.env` as `STRIPE_SECRET_KEY` and sign in to the Stripe CLI with `stripe login`. The login expires every so often; when it has, `stripe listen` stops with a 401 error and needs `stripe login` again.
+2. Forward the events the shop handles to the local server, and keep it running:
+
+   ```bash
+   stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.expired,charge.refunded,charge.dispute.created --forward-to localhost:3000/api/shop/stripe-webhook
+   ```
+
+3. Start the app on port 3000 with the signing secret from `stripe listen --print-secret` as `STRIPE_WEBHOOK_SECRET`. Port 3000 matters because Google sign-in only allows that origin locally.
+4. Pay with Stripe's test card `4242 4242 4242 4242`, any future date and any CVC. Refund it in Stripe's dashboard (test mode) to see the order follow.
+
+For the live site, set up a webhook endpoint in Stripe's dashboard at `https://pranaveda.app/api/shop/stripe-webhook` with the same five events, and put its signing secret in Vercel.
+
+#### Database
+
+| What | Table |
+|---|---|
+| Each import of the workbook, with its warnings | `shop_imports` |
+| Categories, products, options (price, stock on hand, stock held) and photos | `shop_categories`, `shop_products`, `shop_variants`, `shop_product_images` |
+| A signed-in shopper's saved cart | `shop_carts` |
+| Checkouts and the stock they hold, until paid or expired | `shop_checkouts` |
+| Orders: buyer's email, shipping name and address, totals, shipping and refunds; and what was bought, at the price paid, with how many came back | `shop_orders`, `shop_order_items` |
+| Stripe events already handled | `shop_stripe_events` |
+| Each order's history | `shop_order_events` |
+
+When a migration adds columns that new code reads, **migrate production before merging**. Otherwise the live site breaks between the deploy and the migration.
+
 ### Where data is stored
 
 Signed out, or with accounts switched off, everything is kept in the browser on the user's device and the server stores nothing.
@@ -482,8 +565,9 @@ Signed in, the server (Neon Postgres) also stores:
 | Linked Alexa account (Amazon's ID for the person) and whether Alexa notifications are allowed | `alexa_links` |
 | Alexa notifications choice, by Amazon's ID for the person, until the skill knows whose it is | `alexa_notification_choices` |
 | Single-use Alexa linking codes, stored hashed, for 5 minutes | `oauth_codes` |
+| Saved shop cart (see [Shop](#shop-kan-38)) | `shop_carts` |
 
-Everything is removed when the account is deleted.
+Everything is removed when the account is deleted, except shop orders: the store keeps them for its records (shipping, refunds, tax), no longer linked to the account (`shop_orders.user_id` is cleared).
 
 ### Setup for the Google connectors
 
