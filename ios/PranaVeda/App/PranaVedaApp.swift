@@ -20,6 +20,8 @@ struct PranaVedaApp: App {
     @State private var calendar = CalendarStore.shared
     /// Saved places on the account, once turned on.
     @State private var connections = ConnectionsSync()
+    /// The shop (KAN-56); its tab shows once something is for sale.
+    @State private var shop = ShopStore()
     @State private var tab = AppTab.amrita
     /// Raised by the widgets' "Talk to Amrita": the chat starts listening.
     @State private var voiceRequest = 0
@@ -40,7 +42,7 @@ struct PranaVedaApp: App {
     /// iOS hands the push address to an app delegate only (KAN-31).
     @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var pushDelegate
 
-    enum AppTab: Hashable { case amrita, dosha, library, you }
+    enum AppTab: Hashable { case amrita, dosha, library, shop, you }
 
     init() {
         // Screen titles in the serif, like headings everywhere else. Scaled
@@ -80,7 +82,12 @@ struct PranaVedaApp: App {
                 LibraryView(catalog: catalog, conditions: chat.profileConditions, path: $libraryPath)
                     .tabItem { Label("Library", systemImage: "figure.mind.and.body") }
                     .tag(AppTab.library)
-                AccountView(auth: auth, practice: practice, saved: saved, health: health, place: place, calendar: calendar, chat: chat, connections: connections) { tab = .amrita }
+                if shop.isOpen {
+                    ShopView(shop: shop, signedIn: auth.isSignedIn)
+                        .tabItem { Label("Shop", systemImage: "bag") }
+                        .tag(AppTab.shop)
+                }
+                AccountView(auth: auth, practice: practice, saved: saved, health: health, place: place, calendar: calendar, chat: chat, connections: connections, shop: shop) { tab = .amrita }
                     .tabItem { Label("You", systemImage: "person.crop.circle") }
                     .tag(AppTab.you)
             }
@@ -90,7 +97,11 @@ struct PranaVedaApp: App {
             .environment(practice)
             .environment(saved)
             .onOpenURL { url in
-                if url.scheme == WidgetLink.scheme { open(url) } else { GIDSignIn.sharedInstance.handle(url) }
+                if let back = ShopStore.returnFrom(url) {
+                    // Back from Stripe's page, or a link to the shop (KAN-56).
+                    shop.arrive(back)
+                    if shop.isOpen { tab = .shop }
+                } else if url.scheme == WidgetLink.scheme { open(url) } else { GIDSignIn.sharedInstance.handle(url) }
             }
             // Listens on the Amrita tab (practice screens hand it their own
             // commands), never in the background or over Amrita's own voice.
@@ -171,25 +182,29 @@ struct PranaVedaApp: App {
                 heyAmrita.onWake = { open(WidgetLink.talk) }
                 practice.auth = auth
                 saved.auth = auth
-                auth.onSignedIn = { [chat, practice, saved, connections] user in
+                shop.accessToken = { [auth] in await auth.validAccessToken() }
+                auth.onSignedIn = { [chat, practice, saved, connections, shop] user in
                     await chat.adoptAccountProfile(for: user)
                     await practice.adoptAccount(user)
                     await saved.adoptAccount(user)
                     await connections.adoptAccount(user)
+                    await shop.adoptAccount(user.id)
                 }
                 PushStore.shared.auth = auth
                 auth.beforeSignOut = { await PushStore.shared.stop() }
-                auth.onSignedOut = { [chat, practice, saved, connections] in
+                auth.onSignedOut = { [chat, practice, saved, connections, shop] in
                     PushStore.shared.forget()
                     chat.handBackDevice()
                     practice.handBackDevice()
                     saved.handBackDevice()
                     connections.handBackDevice()
+                    shop.handBackDevice()
                 }
                 authReady = true
                 await auth.restore()
             }
             .task { await catalog.loadIfNeeded() }
+            .task { await shop.load() }
             .onChange(of: auth.isSignedIn) { _, signedIn in UsageStore.shared.signedIn = signedIn }
             // Free-time nudges from the server while signed in (KAN-31).
             .onChange(of: auth.isSignedIn && calendar.remindersOn, initial: true) { _, wanted in

@@ -165,6 +165,36 @@ struct ShopStoreTests {
         #expect(ShopStore.returnFrom(URL(string: "pranaveda://talk")!) == nil)
     }
 
+    @Test func arrivingBackClosesStripesPageAndOpensTheOrderOrTheCart() async throws {
+        ShopStub.reset { _ in (200, #"{"url":"\#(checkoutURL)","id":"cs_test_9"}"#) }
+        let store = try freshStore()
+        let (bag, variant) = leoBag(try sampleShop())
+        store.add(bag, variant)
+        await store.startCheckout()
+        #expect(store.stripePage?.url == URL(string: checkoutURL))
+
+        store.arrive(.order("cs_test_9"))
+        #expect(store.stripePage == nil)
+        #expect(store.checkoutSession == nil) // closing the page asks nothing more
+        #expect(store.confirming == "cs_test_9")
+        #expect(!store.showingCart)
+        #expect(await store.stripeClosed() == nil)
+
+        store.arrive(.cart)
+        #expect(store.showingCart)
+        #expect(store.confirming == nil)
+    }
+
+    @Test func aRefusedCheckoutSaysWhyAndOpensNothing() async throws {
+        ShopStub.reset { _ in (409, #"{"error":"out_of_stock","sku":"PV-1"}"#) }
+        let store = try freshStore()
+        let (bag, variant) = leoBag(try sampleShop())
+        store.add(bag, variant)
+        await store.startCheckout()
+        #expect(store.stripePage == nil)
+        #expect(store.checkoutProblem?.contains("sold out") == true)
+    }
+
     @Test func closingStripesPageChecksWhetherItWasPaid() async throws {
         let store = try freshStore()
         ShopStub.reset { _ in (200, #"{"url":"\#(checkoutURL)","id":"cs_test_9"}"#) }

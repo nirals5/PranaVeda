@@ -165,8 +165,50 @@ final class ShopStore {
         }
     }
 
-    /// Stripe sent the buyer back to the app: its page is done.
-    func returned() { checkoutSession = nil }
+    // MARK: What the Shop tab shows
+
+    struct StripePage: Identifiable, Equatable {
+        let url: URL
+        var id: URL { url }
+    }
+
+    /// Stripe's page, open over the Shop tab.
+    var stripePage: StripePage?
+    var showingCart = false
+    /// The Stripe session whose order the confirmation is waiting for.
+    var confirming: String?
+    private(set) var checkoutProblem: String?
+    private(set) var startingCheckout = false
+
+    /// Checkout from the cart: Stripe's page, or why not.
+    func startCheckout() async {
+        guard !startingCheckout else { return }
+        startingCheckout = true
+        defer { startingCheckout = false }
+        checkoutProblem = nil
+        switch await checkout() {
+        case .open(let url): stripePage = StripePage(url: url)
+        case .refused(let why):
+            checkoutProblem = why
+            await load() // shows which item sold out
+        }
+    }
+
+    /// Back from Stripe, through a pranaveda://shop link or its page closing.
+    func arrive(_ where: ShopReturn) {
+        checkoutSession = nil
+        stripePage = nil
+        switch `where` {
+        case .order(let session):
+            showingCart = false
+            confirming = session
+        case .cart:
+            confirming = nil
+            showingCart = true
+        case .shop:
+            break
+        }
+    }
 
     /// Stripe's page was closed without coming back through the app (Done,
     /// or Safari's "Open in PranaVeda?" declined): paid or not, from the server.

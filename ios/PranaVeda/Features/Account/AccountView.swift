@@ -14,6 +14,8 @@ struct AccountView: View {
     var chat: ChatViewModel? = nil
     /// Saved places on the account (opt-in).
     var connections: ConnectionsSync? = nil
+    /// For My orders, once the shop is open (KAN-56).
+    var shop: ShopStore? = nil
     /// Over to the chat ("Begin with Amrita" on the calendar).
     var onBegin: () -> Void = {}
     @State private var confirmingDelete = false
@@ -27,6 +29,7 @@ struct AccountView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         if let user = auth.user { signedIn(user) } else { signedOut }
+                        if auth.isSignedIn, let shop, shop.isOpen { ShopOrdersLink(shop: shop) }
                         if let chat { ExperienceSetting(chat: chat) }
                         if let place { LocationSettings(place: place, arrival: .shared) }
                         if let calendar { CalendarSettings(calendar: calendar) }

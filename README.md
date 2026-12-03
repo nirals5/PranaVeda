@@ -489,6 +489,15 @@ The Shop Library workbook is the source of truth, like the Food and Practice Lib
 - The Stripe webhook turns a paid checkout into an order numbered PV-1001, PV-1002 and so on. It takes the stock, empties the signed-in buyer's saved cart, and releases holds on checkouts that expire. Each Stripe event is handled once (`shop_stripe_events`), however many times Stripe sends it. If a payment arrives after its hold ran out and the stock has since gone, the order is still made, marked "needs attention".
 - After paying, the buyer comes back to `?shop_order=`, which shows the order number once the webhook has made the order (`GET /api/shop/order`).
 
+#### The iPhone app's Shop tab (KAN-56)
+
+The iPhone app has the same shop as a Shop tab (`ios/PranaVeda/Features/Shop/`), using the same server. The tab only appears once `/api/shop` has products, so the app looks as it did until the store goes live.
+
+- **Same rules as the website.** The products and cart rules (10 of one item, 50 lines, price changes, sold-out and removed items) are in `ios/PranaVeda/Models/Shop.swift`. The cart is kept on the phone, and on the account while signed in (the same `GET`/`PUT /api/shop/cart`), so it's one cart across the website and the phone.
+- **Checkout** sends only SKUs and quantities, with `"client": "ios"`. The server prices them, as for the website, and opens Stripe's page in Safari inside the app (`SFSafariViewController`), where Apple Pay works. Physical goods may be paid outside in-app purchase (App Review Guideline 3.1.3(e)), so Apple takes no commission.
+- **Coming back to the app.** For an app checkout, Stripe returns the buyer to `GET /api/shop/app-return` (`?session=` after paying, `?cancel=1` after cancelling). That page hands over to `pranaveda://shop/order?session=…` or `pranaveda://shop/cart`, with a link to tap, because Safari won't open the app on its own. When the buyer closes Stripe's page with ✕ instead, the app asks `GET /api/shop/order` itself: paid shows the confirmation, otherwise the cart. The checkout response also returns the Stripe session `id` for this.
+- **My orders** is on the You tab while signed in ("Shop orders"), from `GET /api/shop/orders`, worded as on the website. After paying, the confirmation links to it.
+
 #### My orders (KAN-54)
 
 Signed in, the Profile screen has a **My orders** panel (`src/components/MyOrders.tsx`). It lists each order's number, date, items, total and status (Being prepared, Shipped or Refunded), with a tracking link once it's shipped and any partial refund. With no orders, it says so and offers the Shop tab.
