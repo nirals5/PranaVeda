@@ -90,6 +90,12 @@ describe('the Stripe session', () => {
     expect(p.cancel_url).toBe('https://pranaveda.app/?shop=cart');
   });
 
+  it('sends the iPhone app’s buyer back through the app’s return page (KAN-56)', () => {
+    const p = params(undefined, { app: true });
+    expect(p.success_url).toBe('https://pranaveda.app/api/shop/app-return?session={CHECKOUT_SESSION_ID}');
+    expect(p.cancel_url).toBe('https://pranaveda.app/api/shop/app-return?cancel=1');
+  });
+
   it('fills in a signed-in buyer’s email', () => {
     expect(params(undefined, { email: 'a@example.com' }).customer_email).toBe('a@example.com');
     expect(params().customer_email).toBeUndefined();
@@ -283,6 +289,47 @@ describe('POST /api/shop/checkout', () => {
     const { app } = appWith();
     const res = await request(app).post('/api/shop/checkout').set('Host', 'pranaveda.app').set('Origin', 'https://evil.example').send({ lines: [{ sku: 'PV-1', quantity: 1 }] });
     expect(res.status).toBe(403);
+  });
+});
+
+describe('checkout from the iPhone app (KAN-56)', () => {
+  it('returns the session id with its address, and comes back through the app’s return page', async () => {
+    const { app, stripe } = appWith();
+    const res = await request(app).post('/api/shop/checkout').send({ client: 'ios', lines: [{ sku: 'PV-1', quantity: 1 }] });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ url: 'https://checkout.stripe.com/c/pay/cs_test_1', id: 'cs_test_1' });
+    const params = stripe.createSession.mock.calls[0][0] as Stripe.Checkout.SessionCreateParams;
+    expect(params.success_url).toMatch(/\/api\/shop\/app-return\?session=\{CHECKOUT_SESSION_ID\}$/);
+  });
+
+  it('leaves the website’s checkout as it was', async () => {
+    const { app, stripe } = appWith();
+    const res = await request(app).post('/api/shop/checkout').send({ client: 'web', lines: [{ sku: 'PV-1', quantity: 1 }] });
+    expect(res.body).toEqual({ url: 'https://checkout.stripe.com/c/pay/cs_test_1' });
+    expect((stripe.createSession.mock.calls[0][0] as Stripe.Checkout.SessionCreateParams).success_url).toMatch(/\/\?shop_order=/);
+  });
+});
+
+describe('GET /api/shop/app-return', () => {
+  it('hands a paid checkout back to the app, with a link in case Safari asks first', async () => {
+    const { app } = appWith();
+    const res = await request(app).get('/api/shop/app-return?session=cs_test_a1B2');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/text\/html/);
+    expect(res.headers['cache-control']).toMatch(/no-store/);
+    expect(res.text).toContain('pranaveda://shop/order?session=cs_test_a1B2');
+    expect(res.text).toMatch(/<a [^>]*href="pranaveda:\/\/shop\/order\?session=cs_test_a1B2"/);
+  });
+
+  it('goes back to the cart after cancelling, or for anything that isn’t a Stripe session', async () => {
+    const { app } = appWith();
+    for (const q of ['cancel=1', 'session=nope', 'session=cs_test_1%22%3E%3Cscript%3E', '']) {
+      const res = await request(app).get(`/api/shop/app-return?${q}`);
+      expect(res.status, q).toBe(200);
+      expect(res.text, q).toContain('pranaveda://shop/cart');
+      expect(res.text, q).not.toContain('<script>alert');
+      expect(res.text, q).not.toContain('shop/order');
+    }
   });
 });
 

@@ -142,7 +142,7 @@ export function priceLines(wanted: { sku: string; quantity: number }[], variants
 
 export function checkoutSessionParams(
   lines: CheckoutLine[],
-  opts: { origin: string; checkoutId: string; expiresAt: Date; email?: string | null }
+  opts: { origin: string; checkoutId: string; expiresAt: Date; email?: string | null; app?: boolean }
 ): Stripe.Checkout.SessionCreateParams {
   const subtotal = lines.reduce((sum, l) => sum + l.priceCents * l.quantity, 0);
   const params: Stripe.Checkout.SessionCreateParams = {
@@ -171,8 +171,10 @@ export function checkoutSessionParams(
     client_reference_id: opts.checkoutId,
     metadata: { checkout: opts.checkoutId },
     expires_at: Math.floor(opts.expiresAt.getTime() / 1000),
-    success_url: `${opts.origin}/?shop_order={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${opts.origin}/?shop=cart`,
+    // The iPhone app's buyer comes back through a page that hands over to
+    // the app (KAN-56); Stripe only returns to web addresses.
+    success_url: opts.app ? `${opts.origin}/api/shop/app-return?session={CHECKOUT_SESSION_ID}` : `${opts.origin}/?shop_order={CHECKOUT_SESSION_ID}`,
+    cancel_url: opts.app ? `${opts.origin}/api/shop/app-return?cancel=1` : `${opts.origin}/?shop=cart`,
   };
   if (opts.email) params.customer_email = opts.email;
   return params;
@@ -225,6 +227,9 @@ const liveGateway: StripeGateway = {
   },
 };
 
+// A Stripe Checkout session id, and nothing that could break out of a link.
+const SESSION_ID = /^cs_[A-Za-z0-9_]{1,200}$/;
+
 export interface CheckoutDeps {
   store: CheckoutStore;
   stripe?: StripeGateway;
@@ -249,6 +254,7 @@ export function registerCheckoutRoutes(app: Express, deps: CheckoutDeps) {
     res.setHeader('Cache-Control', 'no-store');
     if (!isSameOrigin(req)) return res.status(403).json({ error: 'cross_origin' });
     const wanted = checkoutRequest(req.body);
+    const fromApp = (req.body as { client?: unknown } | undefined)?.client === 'ios';
     if (!wanted) return res.status(400).json({ error: 'invalid_cart' });
     let checkoutId: string | null = null;
     try {
@@ -267,10 +273,12 @@ export function registerCheckoutRoutes(app: Express, deps: CheckoutDeps) {
         return res.status(409).json({ error: 'out_of_stock' });
       }
       const session = await stripe.createSession(
-        checkoutSessionParams(lines, { origin: siteOrigin(req), checkoutId, expiresAt, email: user?.email })
+        checkoutSessionParams(lines, { origin: siteOrigin(req), checkoutId, expiresAt, email: user?.email, app: fromApp })
       );
       await store.attachSession(checkoutId, session.id);
-      res.json({ url: session.url });
+      // The app also needs the session, to look the order up itself when the
+      // buyer closes Stripe's page.
+      res.json(fromApp ? { url: session.url, id: session.id } : { url: session.url });
     } catch (err) {
       console.error('[shop] checkout failed:', err instanceof Error ? err.message : err);
       if (checkoutId) await store.release(checkoutId).catch(() => {});
@@ -348,13 +356,31 @@ export function registerCheckoutRoutes(app: Express, deps: CheckoutDeps) {
     }
   });
 
+  // Where Stripe sends the iPhone app's buyer (KAN-56): a page that opens
+  // pranaveda://shop/order?session=… after paying, or pranaveda://shop/cart
+  // otherwise. Safari may ask before opening the app, so there's a link too;
+  // and the app checks the order itself whenever its Safari view closes.
+  app.get('/api/shop/app-return', (req, res) => {
+    const session = typeof req.query.session === 'string' && SESSION_ID.test(req.query.session) ? req.query.session : null;
+    const target = session ? `pranaveda://shop/order?session=${session}` : 'pranaveda://shop/cart';
+    const label = session ? 'See your order in PranaVeda' : 'Back to PranaVeda';
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('html').send(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PranaVeda</title></head>
+<body style="margin:0;padding:48px 24px;background:#F5F3EF;font-family:-apple-system,Helvetica,Arial,sans-serif;color:#2D3436;text-align:center">
+<p style="font-size:17px"><a href="${target}" style="color:#71608E">${label}</a></p>
+<script>location.replace(${JSON.stringify(target)})</script>
+</body></html>`);
+  });
+
   // For the thank-you page after Stripe sends the buyer back. Only a paid
   // order has a number; until the webhook has made it, this answers 404 and
   // the page waits.
   app.get('/api/shop/order', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const sessionId = typeof req.query.session === 'string' ? req.query.session : '';
-    if (!/^cs_[A-Za-z0-9_]{1,200}$/.test(sessionId)) return res.status(404).json({ error: 'not_found' });
+    if (!SESSION_ID.test(sessionId)) return res.status(404).json({ error: 'not_found' });
     try {
       const order = await store.orderForSession(sessionId);
       if (!order) return res.status(404).json({ error: 'not_found' });
