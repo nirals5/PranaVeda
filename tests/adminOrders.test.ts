@@ -232,6 +232,14 @@ describe('admin orders page', () => {
     expect(screen.getByRole('link', { name: /Back to PranaVeda/ }).getAttribute('href')).toBe('/');
   });
 
+  // KAN-60
+  it('shows the PranaVeda logo, which links home', async () => {
+    show();
+    await screen.findByRole('button', { name: /PV-1020/ });
+    const logo = screen.getByRole('img', { name: 'PranaVeda' });
+    expect(logo.closest('a')?.getAttribute('href')).toBe('/');
+  });
+
   // KAN-59: refunds from this page.
   const openOrder = async (number = 'PV-1020') => {
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(number) }));
