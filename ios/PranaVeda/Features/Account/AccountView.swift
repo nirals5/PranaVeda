@@ -16,6 +16,8 @@ struct AccountView: View {
     var connections: ConnectionsSync? = nil
     /// For My orders, once the shop is open (KAN-56).
     var shop: ShopStore? = nil
+    /// The shop's admin screens, for admins only (KAN-62).
+    var shopAdmin: ShopAdminStore? = nil
     /// Over to the chat ("Begin with Amrita" on the calendar).
     var onBegin: () -> Void = {}
     @State private var confirmingDelete = false
@@ -30,6 +32,7 @@ struct AccountView: View {
                     VStack(alignment: .leading, spacing: 20) {
                         if let user = auth.user { signedIn(user) } else { signedOut }
                         if auth.isSignedIn, let shop, shop.isOpen { ShopOrdersLink(shop: shop) }
+                        if auth.isSignedIn, let shopAdmin, shopAdmin.isAdmin { ShopAdminLink(admin: shopAdmin, auth: auth) }
                         if let chat { ExperienceSetting(chat: chat) }
                         if let place { LocationSettings(place: place, arrival: .shared) }
                         if let calendar { CalendarSettings(calendar: calendar) }
@@ -181,7 +184,7 @@ private struct Credits: View {
 /// Apple's own "Sign in with Apple" button. SwiftUI's version runs Apple's
 /// request itself; this one only reports the tap, so the app can first fetch
 /// the server's nonce for the request.
-private struct AppleSignInButton: UIViewRepresentable {
+struct AppleSignInButton: UIViewRepresentable {
     let action: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(action: action) }

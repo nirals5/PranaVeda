@@ -22,6 +22,8 @@ struct PranaVedaApp: App {
     @State private var connections = ConnectionsSync()
     /// The shop (KAN-56); its tab shows once something is for sale.
     @State private var shop = ShopStore()
+    /// The shop's admin screens on the You tab, for admins only (KAN-62).
+    @State private var shopAdmin = ShopAdminStore()
     @State private var tab = AppTab.amrita
     /// Raised by the widgets' "Talk to Amrita": the chat starts listening.
     @State private var voiceRequest = 0
@@ -87,7 +89,7 @@ struct PranaVedaApp: App {
                         .tabItem { Label("Shop", systemImage: "bag") }
                         .tag(AppTab.shop)
                 }
-                AccountView(auth: auth, practice: practice, saved: saved, health: health, place: place, calendar: calendar, chat: chat, connections: connections, shop: shop) { tab = .amrita }
+                AccountView(auth: auth, practice: practice, saved: saved, health: health, place: place, calendar: calendar, chat: chat, connections: connections, shop: shop, shopAdmin: shopAdmin) { tab = .amrita }
                     .tabItem { Label("You", systemImage: "person.crop.circle") }
                     .tag(AppTab.you)
             }
@@ -183,6 +185,7 @@ struct PranaVedaApp: App {
                 practice.auth = auth
                 saved.auth = auth
                 shop.accessToken = { [auth] in await auth.validAccessToken() }
+                shopAdmin.accessToken = { [auth] in await auth.validAccessToken() }
                 auth.onSignedIn = { [chat, practice, saved, connections, shop] user in
                     await chat.adoptAccountProfile(for: user)
                     await practice.adoptAccount(user)
@@ -199,12 +202,15 @@ struct PranaVedaApp: App {
                     saved.handBackDevice()
                     connections.handBackDevice()
                     shop.handBackDevice()
+                    shopAdmin.signedOut()
                 }
                 authReady = true
                 await auth.restore()
             }
             .task { await catalog.loadIfNeeded() }
             .task { await shop.load() }
+            // Whether this account is a shop admin, asked again for each account (KAN-62).
+            .task(id: auth.user?.id) { await shopAdmin.checkAdmin() }
             .onChange(of: auth.isSignedIn) { _, signedIn in UsageStore.shared.signedIn = signedIn }
             // Free-time nudges from the server while signed in (KAN-31).
             .onChange(of: auth.isSignedIn && calendar.remindersOn, initial: true) { _, wanted in
