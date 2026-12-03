@@ -236,6 +236,23 @@ struct ShopStoreTests {
         #expect(store.cart.count == 1) // not confirmed yet: kept
     }
 
+    @Test func emptiesTheCartOnlyOnceForAnOrder() async throws {
+        // The confirmation card asks again each time the Shop tab reappears;
+        // what was added after paying must stay.
+        let store = try freshStore()
+        let (bag, variant) = leoBag(try sampleShop())
+        store.add(bag, variant)
+        ShopStub.reset { _ in (200, #"{"number":"PV-1042","totalCents":6300}"#) }
+        #expect(await store.waitForOrder("cs_test_9", tries: 1, every: .zero) != nil)
+        #expect(store.cart.isEmpty)
+        store.add(bag, variant)
+        #expect(await store.waitForOrder("cs_test_9", tries: 1, every: .zero) != nil)
+        #expect(store.cart.count == 1)
+        // A different order empties it again.
+        #expect(await store.waitForOrder("cs_test_10", tries: 1, every: .zero) != nil)
+        #expect(store.cart.isEmpty)
+    }
+
     @Test func signingInMergesThisPhonesCartIntoTheAccountsOnce() async throws {
         var saved: Any?
         ShopStub.reset { r in
