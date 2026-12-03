@@ -6,6 +6,8 @@ import { CARRIERS, trackingUrl } from '../../api/_lib/shopShipping';
 import { fetchWithSession } from '../lib/auth';
 import type { Auth } from '../hooks/useAuth';
 import { formatPrice } from './ShopView';
+import Logo from './Logo';
+import PranaBackground from './PranaBackground';
 
 // /admin/orders (KAN-52): the shop's orders for admins (SHOP_ADMIN_EMAILS).
 // Orders by status, search, an order's details, Mark shipped, a packing slip
@@ -52,6 +54,16 @@ const addressLines = (a: Record<string, unknown> | null) =>
   a ? [a.line1, a.line2, [a.city, a.state, a.postal_code].filter(Boolean).join(' '), a.country].filter((x): x is string => typeof x === 'string' && !!x) : [];
 
 const get = (url: string) => fetchWithSession(url, { method: 'GET' }).then(({ response }) => response);
+
+// KAN-60: the app's look (App.tsx header, ProfileView panels and buttons).
+const PANEL = 'bg-white/50 border border-white/30 rounded-[24px] shadow-[0_10px_30px_rgba(0,0,0,0.02)] backdrop-blur-md';
+const HEADING = 'text-[11px] font-mono tracking-widest font-bold text-stone-500 uppercase';
+const BTN = 'inline-flex items-center justify-center gap-1.5 py-2.5 px-5 rounded-full text-[11px] font-mono uppercase tracking-wider font-bold transition-all cursor-pointer';
+const BTN_PRIMARY = `${BTN} bg-[#8A79A5] hover:bg-[#72618F] text-white disabled:bg-stone-300 disabled:cursor-not-allowed`;
+const BTN_SECONDARY = `${BTN} text-stone-600 hover:text-stone-900 bg-white/60 hover:bg-white/90 border border-white/80`;
+const BTN_DANGER = `${BTN} bg-[#9A4A4A] hover:bg-[#843C3C] text-white disabled:bg-stone-300 disabled:cursor-not-allowed`;
+const BTN_QUIET = `${BTN} px-4 text-stone-500 hover:text-stone-900`;
+const FIELD = 'rounded-xl border border-white/80 bg-white/70 px-3 py-2 text-[14px] font-sans text-stone-800 shadow-[0_4px_14px_rgba(0,0,0,0.03)]';
 
 interface Props {
   auth: Pick<Auth, 'status' | 'user'>;
@@ -228,13 +240,13 @@ function OrderPanel({
   const history = order.history.some((h) => h.action === 'paid' || h.action === 'needs_attention')
     ? order.history
     : [{ at: order.createdAt, actor: 'stripe', action: 'paid', detail: null }, ...order.history];
-  const field = 'w-full rounded-xl border border-stone-200 bg-white/80 px-3 py-2 text-[14px] font-sans';
+  const field = `w-full ${FIELD}`;
 
   return (
-    <section aria-label={`Order ${order.number}`} className="border-t border-stone-200/60 px-4 sm:px-5 py-5 space-y-5 print:hidden">
+    <section aria-label={`Order ${order.number}`} className="border-t border-stone-200/50 bg-white/30 px-5 sm:px-6 py-5 space-y-5 print:hidden">
       <div className="grid sm:grid-cols-2 gap-5">
         <div className="space-y-1.5">
-          <h3 className="text-xs text-stone-500 uppercase font-mono tracking-wider font-bold">Items</h3>
+          <h3 className={HEADING}>Items</h3>
           <ul className="space-y-1">
             {order.items.map((i) => (
               <li key={i.sku} className="space-y-1.5">
@@ -260,7 +272,7 @@ function OrderPanel({
                           const quantity = Math.max(0, Math.min(out(i), Math.floor(Number(e.target.value) || 0)));
                           setBack((b) => ({ ...b, [i.sku]: { resellable: b[i.sku]?.resellable ?? true, quantity } }));
                         }}
-                        className="w-16 rounded-lg border border-stone-200 bg-white/80 px-2 py-1 text-[14px]"
+                        className={`w-16 ${FIELD} px-2 py-1`}
                       />
                       <span className="text-stone-400">of {out(i)}</span>
                     </label>
@@ -270,7 +282,7 @@ function OrderPanel({
                         aria-label={`${itemLabel(i)} back in stock`}
                         checked={back[i.sku]?.resellable ?? true}
                         onChange={(e) => setBack((b) => ({ ...b, [i.sku]: { quantity: b[i.sku]?.quantity ?? 0, resellable: e.target.checked } }))}
-                        className="accent-[#71608E]"
+                        className="accent-[#8A79A5]"
                       />
                       Back in stock (untick if damaged)
                     </label>
@@ -291,14 +303,14 @@ function OrderPanel({
           </p>
         </div>
         <div className="space-y-1.5">
-          <h3 className="text-xs text-stone-500 uppercase font-mono tracking-wider font-bold">Ship to</h3>
+          <h3 className={HEADING}>Ship to</h3>
           <p className="text-[14px] font-sans text-stone-700 whitespace-pre-line">{[order.shippingName, ...addressLines(order.shippingAddress)].filter(Boolean).join('\n')}</p>
           <p className="text-[13px] font-sans text-stone-500">{order.email}</p>
         </div>
       </div>
 
       <div className="space-y-1.5">
-        <h3 className="text-xs text-stone-500 uppercase font-mono tracking-wider font-bold">History</h3>
+        <h3 className={HEADING}>History</h3>
         <ul className="space-y-0.5">
           {history.map((h, i) => (
             <li key={i} className="text-[13px] font-sans text-stone-600">
@@ -313,7 +325,7 @@ function OrderPanel({
         <p className="text-[14px] font-sans text-stone-700">
           Shipped with {order.carrier}:{' '}
           {link ? (
-            <a href={link} target="_blank" rel="noopener noreferrer" className="underline text-[#71608E]">
+            <a href={link} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 text-[#71608E] hover:text-[#2D3436]">
               {order.trackingNumber}
             </a>
           ) : (
@@ -343,7 +355,7 @@ function OrderPanel({
             <button
               onClick={ship}
               disabled={!carrier || !tracking.trim() || busy}
-              className="inline-flex items-center gap-1.5 py-2.5 px-5 rounded-full bg-[#71608E] text-white text-[14px] font-sans font-semibold hover:bg-[#8A79A5] cursor-pointer disabled:bg-stone-300 disabled:cursor-not-allowed"
+              className={BTN_PRIMARY}
             >
               <PackageCheck className="w-4 h-4" aria-hidden="true" />
               Mark shipped
@@ -355,7 +367,7 @@ function OrderPanel({
             <button
               onClick={saveReturn}
               disabled={returnLines.length === 0 || busy}
-              className="inline-flex items-center gap-1.5 py-2.5 px-5 rounded-full bg-[#71608E] text-white text-[14px] font-sans font-semibold hover:bg-[#8A79A5] cursor-pointer disabled:bg-stone-300 disabled:cursor-not-allowed"
+              className={BTN_PRIMARY}
             >
               <Undo2 className="w-4 h-4" aria-hidden="true" />
               Save return
@@ -365,7 +377,7 @@ function OrderPanel({
                 setReturning(false);
                 setBack({});
               }}
-              className="py-2.5 px-4 rounded-full text-[14px] font-sans text-stone-600 hover:text-stone-800 cursor-pointer"
+              className={BTN_QUIET}
             >
               Cancel
             </button>
@@ -374,7 +386,7 @@ function OrderPanel({
           canReturn && (
             <button
               onClick={() => setReturning(true)}
-              className="inline-flex items-center gap-1.5 py-2.5 px-5 rounded-full border border-stone-200 bg-white/80 text-[14px] font-sans text-stone-700 hover:border-[#8A79A5] cursor-pointer"
+              className={BTN_SECONDARY}
             >
               <Undo2 className="w-4 h-4" aria-hidden="true" />
               Return received
@@ -384,7 +396,7 @@ function OrderPanel({
         {canRefund && !refunding && !returning && lastReturn && lastReturn.cents > 0 && (
           <button
             onClick={() => openRefund(Math.min(lastReturn.cents, remainingCents), 'returned', lastReturn.note)}
-            className="inline-flex items-center gap-1.5 py-2.5 px-5 rounded-full bg-[#71608E] text-white text-[14px] font-sans font-semibold hover:bg-[#8A79A5] cursor-pointer"
+            className={BTN_PRIMARY}
           >
             <BadgeDollarSign className="w-4 h-4" aria-hidden="true" />
             Refund these items ({formatPrice(Math.min(lastReturn.cents, remainingCents))})
@@ -393,19 +405,19 @@ function OrderPanel({
         {canRefund && !refunding && !returning && (
           <button
             onClick={() => openRefund()}
-            className="inline-flex items-center gap-1.5 py-2.5 px-5 rounded-full border border-stone-200 bg-white/80 text-[14px] font-sans text-stone-700 hover:border-[#8A79A5] cursor-pointer"
+            className={BTN_SECONDARY}
           >
             <BadgeDollarSign className="w-4 h-4" aria-hidden="true" />
             Refund
           </button>
         )}
-        <button onClick={onPrint} className="inline-flex items-center gap-1.5 py-2.5 px-5 rounded-full border border-stone-200 bg-white/80 text-[14px] font-sans text-stone-700 hover:border-[#8A79A5] cursor-pointer">
+        <button onClick={onPrint} className={BTN_SECONDARY}>
           <Printer className="w-4 h-4" aria-hidden="true" />
           Print packing slip
         </button>
       </div>
       {refunding && limits && (
-        <div className="rounded-2xl border border-stone-200 bg-white/70 p-4 space-y-3">
+        <div className="rounded-[20px] border border-white/80 bg-white/60 backdrop-blur-lg p-4 space-y-3 shadow-[0_10px_30px_rgba(138,121,165,0.10)]">
           {!refunding.reviewing ? (
             <>
               <div className="flex flex-wrap items-end gap-3">
@@ -416,7 +428,7 @@ function OrderPanel({
                     inputMode="decimal"
                     value={refunding.amount}
                     onChange={(e) => setRefunding({ ...refunding, amount: e.target.value })}
-                    className="w-28 rounded-xl border border-stone-200 bg-white/80 px-3 py-2 text-[14px] font-sans"
+                    className={`w-28 ${FIELD}`}
                   />
                 </label>
                 <label className="space-y-1">
@@ -425,7 +437,7 @@ function OrderPanel({
                     aria-label="Reason"
                     value={refunding.reason}
                     onChange={(e) => setRefunding({ ...refunding, reason: e.target.value })}
-                    className="rounded-xl border border-stone-200 bg-white/80 px-3 py-2 text-[14px] font-sans"
+                    className={FIELD}
                   >
                     <option value="">Choose…</option>
                     {Object.entries(REFUND_REASON_LABEL).map(([value, label]) => (
@@ -442,7 +454,7 @@ function OrderPanel({
                     maxLength={300}
                     value={refunding.note}
                     onChange={(e) => setRefunding({ ...refunding, note: e.target.value })}
-                    className="w-full rounded-xl border border-stone-200 bg-white/80 px-3 py-2 text-[14px] font-sans"
+                    className={`w-full ${FIELD}`}
                   />
                 </label>
               </div>
@@ -454,11 +466,11 @@ function OrderPanel({
                 <button
                   onClick={() => setRefunding({ ...refunding, reviewing: true })}
                   disabled={!!amountProblem || !refunding.reason || !refunding.note.trim()}
-                  className="py-2.5 px-5 rounded-full bg-[#71608E] text-white text-[14px] font-sans font-semibold hover:bg-[#8A79A5] cursor-pointer disabled:bg-stone-300 disabled:cursor-not-allowed"
+                  className={BTN_PRIMARY}
                 >
                   Review refund
                 </button>
-                <button onClick={() => setRefunding(null)} className="py-2.5 px-4 rounded-full text-[14px] font-sans text-stone-600 hover:text-stone-800 cursor-pointer">
+                <button onClick={() => setRefunding(null)} className={BTN_QUIET}>
                   Cancel
                 </button>
               </div>
@@ -482,11 +494,11 @@ function OrderPanel({
                 <button
                   onClick={submitRefund}
                   disabled={busy}
-                  className="py-2.5 px-5 rounded-full bg-[#7E4F41] text-white text-[14px] font-sans font-semibold hover:bg-[#6A4135] cursor-pointer disabled:bg-stone-300"
+                  className={BTN_DANGER}
                 >
                   {needsApproval ? `Request approval for ${formatPrice(refundCents)}` : `Refund ${formatPrice(refundCents)}`}
                 </button>
-                <button onClick={() => setRefunding({ ...refunding, reviewing: false })} className="py-2.5 px-4 rounded-full text-[14px] font-sans text-stone-600 hover:text-stone-800 cursor-pointer">
+                <button onClick={() => setRefunding({ ...refunding, reviewing: false })} className={BTN_QUIET}>
                   Back
                 </button>
               </div>
@@ -528,9 +540,9 @@ function RefundsPanel({ info, signIn, onChanged }: { info: RefundsInfo; signIn: 
   };
   const by = (who: string) => (who === 'stripe' ? 'in Stripe’s dashboard' : `by ${who}`);
   return (
-    <section aria-label="Refunds" className="bg-white/70 border border-white rounded-[20px] px-4 sm:px-5 py-4 space-y-3">
-      <h2 className="flex items-center gap-1.5 text-xs text-stone-500 uppercase font-mono tracking-wider font-bold">
-        <BadgeDollarSign className="w-3.5 h-3.5" aria-hidden="true" /> Refunds
+    <section aria-label="Refunds" className={`${PANEL} px-5 sm:px-6 py-5 space-y-3`}>
+      <h2 className={`flex items-center gap-1.5 ${HEADING}`}>
+        <BadgeDollarSign className="w-3.5 h-3.5 text-[#8A79A5]" aria-hidden="true" /> Refunds
       </h2>
       <p className="text-[13.5px] font-sans text-stone-600">
         {formatPrice(info.todayCents)} of {formatPrice(info.limits.dailyCents)} refunded today from this page.
@@ -551,7 +563,7 @@ function RefundsPanel({ info, signIn, onChanged }: { info: RefundsInfo; signIn: 
                   <button
                     onClick={() => approve(r)}
                     disabled={busy === r.id}
-                    className="ml-auto py-1.5 px-4 rounded-full bg-[#7E4F41] text-white text-[13px] font-sans font-semibold hover:bg-[#6A4135] cursor-pointer disabled:bg-stone-300"
+                    className={`ml-auto ${BTN_DANGER} py-2 px-4`}
                   >
                     Approve
                   </button>
@@ -703,16 +715,25 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
   };
 
   const shell = (children: React.ReactNode) => (
-    <div className="min-h-screen bg-[#F5F3EF] print:bg-white">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6 print:hidden">
+    <div className="min-h-screen font-sans text-stone-900 relative print:bg-white">
+      {/* The app's background (KAN-60); left out of print so the slip stays plain. */}
+      <div className="print:hidden">
+        <PranaBackground />
+      </div>
+      <header className="w-full max-w-5xl mx-auto px-5 sm:px-6 py-5 flex items-center justify-between gap-4 relative z-10 print:hidden">
+        <a href="/" className="cursor-pointer">
+          <Logo size="md" />
+        </a>
         <a
           href="/"
           className="inline-flex items-center gap-1.5 py-2 px-4 rounded-full text-[11px] font-mono uppercase tracking-wider text-stone-500 hover:text-stone-800 bg-white/50 hover:bg-white/80 border border-white/70 transition-all"
         >
           <ArrowLeft className="w-3 h-3" aria-hidden="true" /> Back to PranaVeda
         </a>
-        <div className="space-y-1">
-          <p className="text-[11px] font-mono uppercase tracking-widest font-bold text-[#8A79A5]">PranaVeda shop</p>
+      </header>
+      <div className="max-w-5xl mx-auto px-5 sm:px-6 pb-12 space-y-5 relative z-10 print:hidden">
+        <div className="bg-white/60 backdrop-blur-lg border border-white/80 rounded-[28px] p-6 sm:p-8 shadow-[0_16px_44px_rgba(138,121,165,0.14)] space-y-1">
+          <span className="text-[11px] font-mono tracking-widest font-bold text-stone-500 uppercase">PranaVeda shop</span>
           <h1 className="text-3xl font-serif text-[#2D3436]">Orders</h1>
         </div>
         {children}
@@ -741,7 +762,7 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
     );
 
   const chip = (active: boolean) =>
-    `py-1.5 px-4 rounded-full text-[13px] font-sans border cursor-pointer ${active ? 'bg-[#8A79A5] border-[#8A79A5] text-white' : 'bg-white/70 border-white text-stone-700 hover:border-[#8A79A5]'}`;
+    `py-2 px-4 rounded-full text-[12.5px] font-sans border transition-all cursor-pointer ${active ? 'bg-[#8A79A5] border-[#8A79A5] text-white shadow-[0_6px_18px_rgba(138,121,165,0.25)]' : 'bg-white/60 border-white/80 text-stone-700 hover:bg-white/90'}`;
 
   return shell(
     <>
@@ -751,7 +772,7 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
             {t.label}
           </button>
         ))}
-        <label className="relative ml-auto">
+        <label className="relative w-full sm:w-auto sm:ml-auto">
           <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
             type="search"
@@ -759,7 +780,7 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
             placeholder="Order number, email or name"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="rounded-full border border-stone-200 bg-white/80 pl-9 pr-4 py-2 text-[14px] font-sans w-64 max-w-full"
+            className="rounded-full border border-white/80 bg-white/70 pl-9 pr-4 py-2 text-[14px] font-sans text-stone-800 shadow-[0_4px_14px_rgba(0,0,0,0.03)] w-full sm:w-64"
           />
         </label>
       </div>
@@ -770,13 +791,13 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
       {orders && orders.length === 0 && <p className="text-[14px] font-sans text-stone-500">No orders here.</p>}
 
       {orders && orders.length > 0 && (
-        <ul className="bg-white/70 border border-white rounded-[20px] overflow-hidden divide-y divide-stone-200/60">
+        <ul className={`${PANEL} overflow-hidden divide-y divide-stone-200/50`}>
           {orders.map((o) => (
             <li key={o.number}>
               <button
                 onClick={() => openOrder(o.number)}
                 aria-expanded={open?.number === o.number}
-                className="w-full flex flex-wrap items-center gap-x-4 gap-y-1 px-4 sm:px-5 py-3 text-left cursor-pointer hover:bg-white/60"
+                className="w-full flex flex-wrap items-center gap-x-4 gap-y-1 px-5 sm:px-6 py-3.5 text-left cursor-pointer hover:bg-white/60 transition-colors"
               >
                 <span className="font-mono text-[13px] font-bold text-[#2D3436] w-20">{o.number}</span>
                 <span className="text-[13px] font-sans text-stone-500 w-40">{when(o.createdAt)}</span>
@@ -806,9 +827,9 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
         </ul>
       )}
 
-      <section aria-label="Low stock (3 or fewer left)" className="space-y-2">
-        <h2 className="flex items-center gap-1.5 text-xs text-stone-500 uppercase font-mono tracking-wider font-bold">
-          <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /> Low stock (3 or fewer left)
+      <section aria-label="Low stock (3 or fewer left)" className={`${PANEL} px-5 sm:px-6 py-5 space-y-2`}>
+        <h2 className={`flex items-center gap-1.5 ${HEADING}`}>
+          <AlertTriangle className="w-3.5 h-3.5 text-[#8A79A5]" aria-hidden="true" /> Low stock (3 or fewer left)
         </h2>
         {low && low.length === 0 && <p className="text-[14px] font-sans text-stone-500">Nothing is running low.</p>}
         {low && low.length > 0 && (
