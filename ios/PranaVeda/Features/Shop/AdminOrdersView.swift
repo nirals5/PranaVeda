@@ -26,9 +26,6 @@ struct ShopAdminLink: View {
     }
 }
 
-/// An order to open from the list.
-private struct AdminOrderLink: Hashable { let number: String }
-
 /// A status as a small capsule, coloured like the website's.
 private struct StatusPill: View {
     let status: String
@@ -64,7 +61,7 @@ struct AdminOrdersView: View {
                                 .font(Theme.body).foregroundStyle(Theme.stone700).padding(.top, 24)
                         }
                         ForEach(orders) { order in
-                            NavigationLink(value: AdminOrderLink(number: order.number)) { OrderRow(order: order) }.buttonStyle(.plain)
+                            NavigationLink { AdminOrderView(admin: admin, number: order.number) } label: { OrderRow(order: order) }.buttonStyle(.plain)
                         }
                     } else if admin.loadFailed {
                         VStack(alignment: .leading, spacing: 12) {
@@ -84,7 +81,6 @@ struct AdminOrdersView: View {
         .searchable(text: $admin.search, prompt: "Order number, email or name")
         .onSubmit(of: .search) { Task { await admin.loadOrders() } }
         .onChange(of: admin.search) { _, text in if text.isEmpty { Task { await admin.loadOrders() } } }
-        .navigationDestination(for: AdminOrderLink.self) { AdminOrderView(admin: admin, number: $0.number) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
