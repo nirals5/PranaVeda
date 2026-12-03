@@ -42,6 +42,9 @@ final class ShopStore {
     /// The account this phone's cart belongs to. Signing in merges the phone's
     /// cart into the account's once; afterwards the account's cart is the cart.
     private var owner: String?
+    /// Orders whose cart has been emptied: the confirmation asks again each
+    /// time the Shop tab reappears, and what's added after paying must stay.
+    private var emptiedFor: Set<String> = []
 
     static let cartKey = "pranaveda_cart"
     static let ownerKey = "pranaveda_cart_owner"
@@ -220,12 +223,12 @@ final class ShopStore {
     }
 
     /// The order exists once Stripe has told the server, usually within
-    /// seconds, so this asks until it does. Confirmed, the cart is emptied
-    /// (the server has already emptied the account's).
+    /// seconds, so this asks until it does. Confirmed, the cart is emptied,
+    /// once per order (the server has already emptied the account's).
     func waitForOrder(_ session: String, tries: Int = 15, every: Duration = .seconds(2)) async -> OrderConfirmation? {
         for attempt in 1...max(1, tries) {
             if let order = try? await api.shopOrder(session: session) {
-                commit([], save: false)
+                if emptiedFor.insert(session).inserted { commit([], save: false) }
                 return order
             }
             if attempt < tries { try? await Task.sleep(for: every) }
