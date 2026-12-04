@@ -499,6 +499,15 @@ The iPhone app has the same shop as a Shop tab (`ios/PranaVeda/Features/Shop/`),
 - **After paying,** the confirmation stays at the top of the Shop tab until it's closed, and asks the server for the order each time the tab reappears. The phone's cart is emptied only the first time an order is confirmed, so anything added after paying stays in the cart.
 - **My orders** is on the You tab while signed in ("Shop orders"), from `GET /api/shop/orders`, worded as on the website. After paying, the confirmation links to it.
 
+#### Admin orders in the iPhone app (KAN-62)
+
+The shop's admins can process orders from the iPhone app as well as the website's `/admin/orders`. Signed in, the You tab shows **Orders (admin)** when `GET /api/shop/admin/me` says the account is an admin (`SHOP_ADMIN_EMAILS`); everyone else never sees it, and the server refuses them anyway. It uses the same `/api/shop/admin/*` endpoints as the website, with the app's Bearer token (the endpoints' same-origin check only applies to browsers, which send an `Origin` header). No server changes.
+
+- **Orders**: the website's tabs (All, To ship, Needs attention, Shipped, Refunded), search by number, email or name, and pull to refresh.
+- **An order**: buyer and address, items with returned counts, totals and refunds, tracking link and history, worded as on the website. **Mark shipped** (carrier and tracking number, checked as the server checks them) and **Return received** (how many came back, back in stock or damaged) are on the order itself.
+- **Low stock** and **Refunds** are in the Orders screen's menu. Refunds waiting for approval can be approved by the other refund admin (`SHOP_REFUND_ADMINS`); the server's limits apply, and a sign-in older than 15 minutes shows a Sign in again prompt. New refunds are still made on the website.
+- Buyer details are only held while the screens are open, never saved on the phone, and dropped on sign-out. Code: `ios/PranaVeda/Models/ShopAdmin*.swift`, `Networking/ShopAdminAPI.swift`, `Features/Shop/AdminOrdersView.swift`; tests in `ios/PranaVedaTests/ShopAdminTests.swift`.
+
 #### My orders (KAN-54)
 
 Signed in, the Profile screen has a **My orders** panel (`src/components/MyOrders.tsx`). It lists each order's number, date, items, total and status (Being prepared, Shipped or Refunded), with a tracking link once it's shipped and any partial refund. With no orders, it says so and offers the Shop tab.
