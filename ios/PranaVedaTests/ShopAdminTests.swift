@@ -108,7 +108,18 @@ struct ShopAdminModelTests {
         // KAN-63: what's owed for returned items, from the server.
         #expect(order.owedForReturns == 2500)
         #expect(order.pendingForReturns == 0)
-        #expect(order.returnedNote == "Returned: Leo bag × 1")
+        #expect(order.returnedNote == "Leo bag × 1")
+    }
+
+    // KAN-64: the reason already says "returned", so the note is just the items.
+    @Test func wordsReturnedItemsRefundsWithoutRepeatingReturned() throws {
+        #expect(RefundNote.text(reason: "returned", note: "Returned: Leo bag × 1") == "Leo bag × 1")
+        #expect(RefundNote.text(reason: "returned", note: "Leo bag × 1") == "Leo bag × 1")
+        #expect(RefundNote.text(reason: "goodwill", note: "Returned: late") == "Returned: late")
+        let old = PendingRefund(id: "x", number: "PV-1042", amountCents: 9300, reason: "returned", note: "Returned: Leo bag × 1", requestedBy: "niral@example.com", createdAt: "2026-12-03T09:00:00Z")
+        #expect(old.line == "Returned items: Leo bag × 1")
+        let json = #"{"at":"2026-12-03T11:00:00Z","actor":"hetan@example.com","action":"refund_sent","detail":{"amountCents":2500,"reason":"returned","note":"Returned: Leo bag × 1","approvedBy":null}}"#
+        #expect(try JSONDecoder().decode(AdminOrderEvent.self, from: Data(json.utf8)).line == "Refund sent ($25, returned: Leo bag × 1)")
     }
 
     @Test func readsAnOrderFromAnOlderServerAsOwingNothing() throws {
@@ -333,7 +344,7 @@ struct ShopAdminStoreTests {
         let offered = try #require(admin.returnRefund) // ready to confirm as the order opens
         #expect(offered.amountCents == 2500)
         #expect(offered.reason == "returned")
-        #expect(offered.note == "Returned: Leo bag × 1")
+        #expect(offered.note == "Leo bag × 1")
         #expect(!offered.needsApproval(.standard))
 
         // An old sign-in: the prompt, and the same refund is tried again.
@@ -352,7 +363,7 @@ struct ShopAdminStoreTests {
         let body = try #require(sent.last?.body as? [String: Any])
         #expect(body["amountCents"] as? Int == 2500)
         #expect(body["reason"] as? String == "returned")
-        #expect(body["note"] as? String == "Returned: Leo bag × 1")
+        #expect(body["note"] as? String == "Leo bag × 1")
         #expect(admin.returnRefund == nil)
         #expect(admin.notice == "Refund of $25 sent. Stripe confirms it in a moment, then the order's refunded total updates.")
         #expect(AdminStub.requests(to: "/api/shop/admin/orders/PV-1042").count == 2) // the order reloaded

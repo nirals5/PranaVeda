@@ -307,7 +307,7 @@ struct AdminOrderView: View {
             Text("Refunds").sectionLabel().accessibilityAddTraits(.isHeader)
             if let refund = admin.returnRefund {
                 let approval = refund.needsApproval(limits)
-                Text("Refund \(Money.format(refund.amountCents)) to \(order.email). \(refund.note). Already refunded: \(Money.format(order.refundedCents)). Refunds can’t be undone.\(approval ? " Over \(Money.format(limits.directMaxCents)), so the other refund admin approves it before it’s sent." : "")")
+                Text("Refund \(Money.format(refund.amountCents)) to \(order.email) for returned items: \(refund.note). Already refunded: \(Money.format(order.refundedCents)). Refunds can’t be undone.\(approval ? " Over \(Money.format(limits.directMaxCents)), so the other refund admin approves it before it’s sent." : "")")
                     .font(Theme.bodySmall).foregroundStyle(Theme.ink)
                 if admin.needsSignIn {
                     Text("For safety, refunds need a sign-in from the last \(limits.signInMinutes) minutes. Sign in again, then press the button again.")
@@ -516,7 +516,7 @@ private struct PendingRefundRow<Extra: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("\(refund.number) · \(Money.format(refund.amountCents)) refund").font(Theme.itemTitle).foregroundStyle(Theme.ink)
-            Text("\(refund.reason): \(refund.note)").font(Theme.bodySmall).foregroundStyle(Theme.stone700)
+            Text(refund.line).font(Theme.bodySmall).foregroundStyle(Theme.stone700)
             if admin.canApprove(refund) {
                 Text("Asked for by \(refund.requestedBy)").font(Theme.caption).foregroundStyle(Theme.stone500)
                 Button("Approve \(Money.format(refund.amountCents))") { Task { _ = await admin.approve(refund) } }

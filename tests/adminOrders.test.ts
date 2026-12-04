@@ -340,7 +340,7 @@ describe('admin orders page', () => {
     await waitFor(() => expect(calls.find((c) => c.url.endsWith('/return'))?.body).toEqual({ items: [{ sku: 'PV-4089', quantity: 1, resellable: true }] }));
     expect(await within(detail).findByText(/Refund \$46.50 to buyer@example.com/)).toBeTruthy();
     fireEvent.click(within(detail).getByRole('button', { name: 'Refund $46.50' }));
-    await waitFor(() => expect(refundCall()?.body).toMatchObject({ amountCents: 4650, reason: 'returned', note: 'Returned: Daily Ayur Kit × 1' }));
+    await waitFor(() => expect(refundCall()?.body).toMatchObject({ amountCents: 4650, reason: 'returned', note: 'Daily Ayur Kit × 1' }));
   });
 
   it('offers to refund shipping too only when everything has come back', async () => {
@@ -400,6 +400,52 @@ describe('admin orders page', () => {
     const mine = within(panel).getByRole('listitem', { name: /PV-1013 \$80/ });
     expect(within(mine).queryByRole('button', { name: 'Approve' })).toBeNull();
     expect(within(panel).getByText(/No return recorded/)).toBeTruthy();
+  });
+
+  // KAN-64: a waiting request on the order itself, and no doubled "Returned".
+  const request = (requestedBy: string) => ({
+    id: 'a1b2c3d4-0000-4000-8000-000000000003',
+    number: 'PV-1013',
+    amountCents: 9300,
+    reason: 'returned',
+    note: 'Returned: Daily Ayur Kit × 1', // written before KAN-64
+    requestedBy,
+    status: 'pending',
+    approvedBy: null,
+    createdAt: '2026-12-03T10:00:00.000Z',
+  });
+
+  it('shows an order’s waiting request with Approve for the other refund admin', async () => {
+    refunds.pending = [request('partner@example.com')];
+    orders[1].returnPendingCents = 9300;
+    show();
+    const panel = await screen.findByRole('region', { name: 'Refunds' });
+    expect(within(panel).getByRole('listitem', { name: /PV-1013 \$93/ }).textContent).toContain('Returned items: Daily Ayur Kit × 1 · asked by');
+    const detail = await openOrder('PV-1013');
+    expect(within(detail).getByText(/Returned items: Daily Ayur Kit × 1/)).toBeTruthy();
+    expect(detail.textContent).not.toContain('Returned: ');
+    expect(within(detail).getByText(/Asked for by partner@example.com/)).toBeTruthy();
+    const before = calls.filter((c) => c.url === '/api/shop/admin/orders/PV-1013').length;
+    fireEvent.click(within(detail).getByRole('button', { name: 'Approve $93' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/shop/admin/refunds/a1b2c3d4-0000-4000-8000-000000000003/approve')).toBe(true));
+    await waitFor(() => expect(calls.filter((c) => c.url === '/api/shop/admin/orders/PV-1013').length).toBeGreaterThan(before)); // the order reloads
+  });
+
+  it('tells the admin who asked for a refund that it waits for the other one', async () => {
+    refunds.pending = [request('owner@example.com')];
+    orders[1].returnPendingCents = 9300;
+    show();
+    await screen.findByRole('region', { name: 'Refunds' });
+    const detail = await openOrder('PV-1013');
+    expect(within(detail).getByText(/You asked for this; waiting for the other refund admin/)).toBeTruthy();
+    expect(within(detail).queryByRole('button', { name: /Approve/ })).toBeNull();
+  });
+
+  it('shows an older “Returned: …” refund note in the history without the repeat', async () => {
+    orders[1].history.push({ at: '2026-12-03T11:00:00.000Z', actor: 'owner@example.com', action: 'refund_sent', detail: { amountCents: 4650, reason: 'returned', note: 'Returned: Daily Ayur Kit × 1', approvedBy: null } });
+    show();
+    const detail = await openOrder('PV-1013');
+    expect(within(detail).getByText(/Refund sent \(\$46.50, returned: Daily Ayur Kit × 1\)/)).toBeTruthy();
   });
 
   it('lists low stock', async () => {

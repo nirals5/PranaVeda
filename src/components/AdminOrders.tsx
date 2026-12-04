@@ -34,11 +34,16 @@ const ACTION_LABEL: Record<string, string> = {
   refund_requested: 'Refund requested',
 };
 
+// KAN-64: a returned-items refund's note is just the items; notes written
+// before then started "Returned: ", which the reason already says.
+export const refundNoteText = (reason: string | undefined, note: string | undefined) =>
+  reason === 'returned' ? (note ?? '').replace(/^Returned:\s*/i, '') : (note ?? '');
+
 // The detail that goes with a history entry, in brackets after its label.
 function historyDetail(action: string, detail: unknown): string {
   const d = (detail ?? {}) as { amountCents?: number; reason?: string; note?: string; approvedBy?: string | null; items?: { quantity: number; resellable: boolean }[] };
   if ((action === 'refund_sent' || action === 'refund_requested') && typeof d.amountCents === 'number')
-    return ` (${formatPrice(d.amountCents)}, ${d.reason}: ${d.note}${d.approvedBy ? `; approved by ${d.approvedBy}` : ''})`;
+    return ` (${formatPrice(d.amountCents)}, ${d.reason}: ${refundNoteText(d.reason, d.note)}${d.approvedBy ? `; approved by ${d.approvedBy}` : ''})`;
   if ((action === 'refunded' || action === 'partly_refunded') && typeof d.amountCents === 'number') return ` (${formatPrice(d.amountCents)})`;
   if (action === 'disputed' && d.reason) return ` (${d.reason.replace(/_/g, ' ')})`;
   if (action === 'returned' && Array.isArray(d.items)) {
@@ -160,14 +165,17 @@ function OrderPanel({
   const [refundNotice, setRefundNotice] = useState<string | null>(null);
   const [needSignIn, setNeedSignIn] = useState(false);
   const remainingCents = Math.max(0, order.totalCents - order.refundedCents);
+  // KAN-64: this order's requests waiting for approval, with Approve here too.
+  const waiting = refunds?.pending.filter((r) => r.number === order.number) ?? [];
+  const approval = useApprove(refunds?.limits, onRefunded);
   const returnRefundCents = Math.min(returnItemsCents + (withShipping ? order.shippingCents : 0), remainingCents);
   // What's owed for items returned earlier, from the server, so it's offered
   // after a reload or to the other admin too.
   const owedCents = Math.min(order.returnOwedCents, remainingCents);
-  const returnedNote = `Returned: ${order.items
+  const returnedNote = order.items
     .filter((i) => i.returnedQuantity > 0)
     .map((i) => `${itemLabel(i)} × ${i.returnedQuantity}`)
-    .join(', ')}`;
+    .join(', ');
   const canRefund = !!refunds?.enabled && !!refunds.canRefund && remainingCents > 0;
   const limits = refunds?.limits;
   const openRefund = (cents = remainingCents, reason = '', note = '', reviewing = false) => {
@@ -227,7 +235,7 @@ function OrderPanel({
     setBusy(false);
     if (response.ok && body.order) {
       const returned = order.items.filter((i) => (back[i.sku]?.quantity ?? 0) > 0);
-      const note = `Returned: ${returned.map((i) => `${itemLabel(i)} × ${back[i.sku].quantity}`).join(', ')}${withShipping ? ', with shipping' : ''}`;
+      const note = `${returned.map((i) => `${itemLabel(i)} × ${back[i.sku].quantity}`).join(', ')}${withShipping ? ', with shipping' : ''}`;
       if (andRefund && returnRefundCents > 0) openRefund(returnRefundCents, 'returned', note, true);
       setReturning(false);
       setBack({});
@@ -452,7 +460,37 @@ function OrderPanel({
           Print packing slip
         </button>
       </div>
-      {order.returnPendingCents > 0 && (
+      {waiting.map((r) => (
+        <div key={r.id} aria-label={`Refund request ${formatPrice(r.amountCents)}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13.5px] font-sans text-stone-700">
+          <span>
+            <span className="font-semibold">Waiting for approval: {formatPrice(r.amountCents)}</span> · {REFUND_REASON_LABEL[r.reason] ?? r.reason}: {refundNoteText(r.reason, r.note)}
+          </span>
+          {refunds?.canRefund && refunds.enabled && r.requestedBy !== refunds.you ? (
+            <>
+              <span className="text-stone-500">Asked for by {r.requestedBy}</span>
+              <button onClick={() => approval.approve(r)} disabled={approval.busy === r.id} className={`${BTN_DANGER} py-2 px-4`}>
+                Approve {formatPrice(r.amountCents)}
+              </button>
+            </>
+          ) : (
+            <span className="text-stone-500">
+              {r.requestedBy === refunds?.you ? 'You asked for this; waiting for the other refund admin to approve it.' : `Asked for by ${r.requestedBy}; waiting for a refund admin to approve it.`}
+            </span>
+          )}
+        </div>
+      ))}
+      {approval.needSignIn && refunds && (
+        <div className="space-y-2">
+          <p className="text-[13.5px] font-sans text-[#7E4F41]">For safety, approving needs a sign-in from the last {refunds.limits.signInMinutes} minutes. Sign in again, then approve again.</p>
+          {signIn}
+        </div>
+      )}
+      {approval.problem && (
+        <p role="alert" className="text-[13.5px] font-sans font-semibold text-[#7E4F41]">
+          {approval.problem}
+        </p>
+      )}
+      {waiting.length === 0 && order.returnPendingCents > 0 && (
         <p className="text-[13.5px] font-sans text-stone-700">
           A refund of {formatPrice(order.returnPendingCents)} for returned items is waiting for the other refund admin’s approval.
         </p>
@@ -563,7 +601,9 @@ function OrderPanel({
 
 // Refunds across the shop (KAN-59): today's total, requests waiting for the
 // other admin, and the last 7 days' refunds, flagging any with no return.
-function RefundsPanel({ info, signIn, onChanged }: { info: RefundsInfo; signIn: React.ReactNode; onChanged: () => void }) {
+// Approving a refund another admin asked for, from the Refunds panel or the
+// order itself (KAN-64).
+function useApprove(limits: RefundLimits | undefined, onDone: () => void) {
   const [problem, setProblem] = useState<string | null>(null);
   const [needSignIn, setNeedSignIn] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -575,10 +615,15 @@ function RefundsPanel({ info, signIn, onChanged }: { info: RefundsInfo; signIn: 
     setBusy(null);
     if (response.ok) {
       setNeedSignIn(false);
-      onChanged();
+      onDone();
     } else if (body.error === 'sign_in_again') setNeedSignIn(true);
-    else setProblem(refundProblem(body.error, body.message, info.limits));
+    else setProblem(limits ? refundProblem(body.error, body.message, limits) : "Couldn't approve just now. Try again.");
   };
+  return { approve, busy, problem, needSignIn };
+}
+
+function RefundsPanel({ info, signIn, onChanged }: { info: RefundsInfo; signIn: React.ReactNode; onChanged: () => void }) {
+  const { approve, busy, problem, needSignIn } = useApprove(info.limits, onChanged);
   const by = (who: string) => (who === 'stripe' ? 'in Stripe’s dashboard' : `by ${who}`);
   return (
     <section aria-label="Refunds" className={`${PANEL} px-5 sm:px-6 py-5 space-y-3`}>
@@ -598,7 +643,7 @@ function RefundsPanel({ info, signIn, onChanged }: { info: RefundsInfo; signIn: 
                 <span className="font-mono font-bold">{r.number}</span>
                 <span className="font-semibold">{formatPrice(r.amountCents)}</span>
                 <span className="text-stone-500">
-                  {REFUND_REASON_LABEL[r.reason] ?? r.reason}: {r.note} · asked by {r.requestedBy}
+                  {REFUND_REASON_LABEL[r.reason] ?? r.reason}: {refundNoteText(r.reason, r.note)} · asked by {r.requestedBy}
                 </span>
                 {info.canRefund && info.enabled && r.requestedBy !== info.you ? (
                   <button
@@ -868,7 +913,7 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
                   refunds={refunds}
                   signIn={signIn}
                   onRefunded={() => {
-                    void refreshRefunds();
+                    void refreshRefunds().then(() => load().catch(() => {})); // the list too (KAN-64)
                     // What's owed for returned items changes with the refund (KAN-63).
                     void get(`/api/shop/admin/orders/${o.number}`)
                       .then(async (res) => {
