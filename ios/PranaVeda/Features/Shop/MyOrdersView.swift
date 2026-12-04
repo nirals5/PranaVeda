@@ -30,7 +30,7 @@ struct MyOrdersView: View {
                 ProgressView().tint(Theme.lavender)
             }
         }
-        .navigationTitle("Shop orders")
+        .navigationTitle(MyOrder.screenTitle)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
     }
@@ -83,7 +83,7 @@ private struct OrderRow: View {
 }
 
 /// The row on the You tab that opens My orders.
-struct ShopOrdersLink: View {
+struct MyOrdersLink: View {
     let shop: ShopStore
 
     var body: some View {
@@ -91,7 +91,7 @@ struct ShopOrdersLink: View {
             MyOrdersView(shop: shop)
         } label: {
             HStack {
-                Label("Shop orders", systemImage: "bag").font(Theme.body).foregroundStyle(Theme.ink)
+                Label(MyOrder.screenTitle, systemImage: "bag").font(Theme.body).foregroundStyle(Theme.ink)
                 Spacer()
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.stone500)
             }

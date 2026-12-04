@@ -22,6 +22,11 @@ struct MyOrdersTests {
         #expect(try orders()[1].itemLines == ["Om T-shirt (M) × 4"])
     }
 
+    // KAN-65: the buyer's own orders are "My orders", as on the website.
+    @Test func isCalledMyOrdersAsOnTheWebsite() {
+        #expect(MyOrder.screenTitle == "My orders")
+    }
+
     @Test func wordsEachStatusAsTheWebsiteDoes() throws {
         #expect(BuyerStatus.paid.label == "Being prepared")
         #expect(BuyerStatus.shipped.label == "Shipped")

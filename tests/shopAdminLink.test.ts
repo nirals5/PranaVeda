@@ -4,7 +4,8 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ShopAdminLink from '../src/components/ShopAdminLink';
 
-// KAN-58: the Profile screen's Shop orders row, shown only to shop admins.
+// KAN-58: the Profile screen's admin orders row, shown only to shop admins.
+// KAN-65: named "Orders (admin)" as on the iPhone, so it can't be taken for My orders.
 // The server decides who's an admin; the API is faked.
 
 let status: number;
@@ -28,11 +29,13 @@ afterEach(() => {
 const user = { status: 'user', user: { id: 'u1', email: 'owner@example.com' } } as never;
 const show = (auth: unknown = user) => render(createElement(ShopAdminLink, { auth: auth as never }));
 
-describe('Shop orders link on the Profile screen', () => {
+describe('Orders (admin) link on the Profile screen', () => {
   it('shows an admin a link to the orders page', async () => {
     show();
-    const link = await screen.findByRole('link', { name: /Open shop orders/ });
+    const link = await screen.findByRole('link', { name: 'Open Orders (admin)' });
     expect(link.getAttribute('href')).toBe('/admin/orders');
+    expect(screen.getByText('Orders (admin)')).toBeTruthy();
+    expect(screen.queryByText('Shop orders')).toBeNull();
     expect(calls).toEqual(['/api/shop/admin/me']);
   });
 

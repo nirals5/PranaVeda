@@ -31,7 +31,7 @@ struct AccountView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         if let user = auth.user { signedIn(user) } else { signedOut }
-                        if auth.isSignedIn, let shop, shop.isOpen { ShopOrdersLink(shop: shop) }
+                        if auth.isSignedIn, let shop, shop.isOpen { MyOrdersLink(shop: shop) }
                         if auth.isSignedIn, let shopAdmin, shopAdmin.isAdmin { ShopAdminLink(admin: shopAdmin, auth: auth) }
                         if let chat { ExperienceSetting(chat: chat) }
                         if let place { LocationSettings(place: place, arrival: .shared) }

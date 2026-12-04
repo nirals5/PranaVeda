@@ -6,6 +6,7 @@ import com.pranaveda.app.shop.Cart
 import com.pranaveda.app.shop.CartLine
 import com.pranaveda.app.shop.LineProblem
 import com.pranaveda.app.shop.Money
+import com.pranaveda.app.shop.MY_ORDERS_TITLE
 import com.pranaveda.app.shop.MyOrder
 import com.pranaveda.app.shop.ShopCatalog
 import com.pranaveda.app.shop.ShopVariant
@@ -162,6 +163,11 @@ val myOrdersJson = """
 """
 
 class MyOrdersTest {
+    // KAN-65: the buyer's own orders are "My orders", as on the website.
+    @Test fun myOrdersIsCalledMyOrdersAsOnTheWebsite() {
+        assertEquals("My orders", MY_ORDERS_TITLE)
+    }
+
     private val orders = PvJson.decodeFromString(ListSerializer(MyOrder.serializer()), myOrdersJson)
 
     @Test fun wordsTheStatusLikeTheWebsite() {

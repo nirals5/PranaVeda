@@ -73,9 +73,9 @@ fun AccountScreen(auth: AuthStore, chat: ChatViewModel? = null, onBegin: () -> U
     var notice by remember { mutableStateOf<String?>(null) }
     val shop = (LocalContext.current.applicationContext as PranaVedaApplication).shop
     // My orders (KAN-57), shown in place of the You tab, as the iPhone app does.
-    var showingShopOrders by remember { mutableStateOf(false) }
-    if (showingShopOrders && auth.user != null) {
-        com.pranaveda.app.shop.MyOrdersScreen(shop) { showingShopOrders = false }
+    var showingMyOrders by remember { mutableStateOf(false) }
+    if (showingMyOrders && auth.user != null) {
+        com.pranaveda.app.shop.MyOrdersScreen(shop) { showingMyOrders = false }
         return
     }
 
@@ -102,7 +102,7 @@ fun AccountScreen(auth: AuthStore, chat: ChatViewModel? = null, onBegin: () -> U
                 SignedOut(auth, onStart = { notice = null })
             }
             (auth.problem ?: notice)?.let { Text(it, style = Pv.bodySmall, color = Pv.terracotta) }
-            if (user != null && shop.isOpen) com.pranaveda.app.shop.ShopOrdersRow { showingShopOrders = true }
+            if (user != null && shop.isOpen) com.pranaveda.app.shop.MyOrdersRow { showingMyOrders = true }
             chat?.let { ExperienceSetting(it) }
             LocationCard(app.place, app.arrival)
             CalendarCard(app.calendar)

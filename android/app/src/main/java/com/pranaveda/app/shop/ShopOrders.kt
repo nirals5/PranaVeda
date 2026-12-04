@@ -16,6 +16,9 @@ import java.util.Locale
 // My orders on the You tab (KAN-57), from GET /api/shop/orders (KAN-54).
 // Worded as on the website's (src/components/MyOrders.tsx) and the iPhone's.
 
+/** What the buyer's own orders are called, as on the website (KAN-65). */
+const val MY_ORDERS_TITLE = "My orders"
+
 @Serializable(with = BuyerStatusSerializer::class)
 enum class BuyerStatus(val wire: String, val label: String) {
     Paid("paid", "Being prepared"),
