@@ -51,6 +51,9 @@ export function checkTree(tree: TreeState): string | null {
   return null;
 }
 
+/** The App Distribution group that gets beta builds: its ID in the Firebase console, which can't be renamed. */
+export const BETA_GROUP = 'pranaveda-beta-testers';
+
 /** The arguments for `firebase appdistribution:distribute`. */
 export function distributeArgs(o: { apk: string; appId: string; notes: string; group: string }): string[] {
   if (!o.appId) throw new Error('No Firebase app id: set pv.fcmAppId in android/local.properties (from google-services.json).');

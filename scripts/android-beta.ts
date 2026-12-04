@@ -2,8 +2,8 @@
 //
 // Sends the Android app to beta testers through Firebase App Distribution
 // (KAN-66). It builds the release APK from main (production server, signed with
-// the upload key), checks the signature, uploads it to the "beta-testers"
-// group, and pushes an android-beta-<versionCode> tag so the next build's notes
+// the upload key), checks the signature, uploads it to the
+// "pranaveda-beta-testers" group, and pushes an android-beta-<versionCode> tag so the next build's notes
 // start after this one. --dry-run does everything except the upload and tag,
 // and only warns when the checkout isn't main as it is on GitHub.
 // Setup and what testers do: android/README "Beta testers (Firebase)".
@@ -12,10 +12,10 @@ import { execFileSync, type ExecFileSyncOptions } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { checkTree, distributeArgs, notesFrom, signerProblem, versionFor } from './androidBeta.js';
+import { BETA_GROUP, checkTree, distributeArgs, notesFrom, signerProblem, versionFor } from './androidBeta.js';
 
 const FIREBASE_TOOLS = 'firebase-tools@15.37.0';
-const GROUP = 'beta-testers';
+const GROUP = BETA_GROUP;
 const root = join(import.meta.dirname, '..');
 const android = join(root, 'android');
 const sdk = process.env.ANDROID_HOME || join(homedir(), 'Library/Android/sdk');
