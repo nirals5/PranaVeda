@@ -183,6 +183,14 @@ class MyOrdersTest {
         assertNull(orders[1].refundNote)
     }
 
+    // KAN-63: items came back and their refund isn't sent yet; an older
+    // server that doesn't say reads as no return.
+    @Test fun saysWhenAReturnHasBeenReceived() {
+        assertNull(orders[0].returnNote)
+        val json = """{"number":"PV-1","createdAt":"2026-12-02T18:30:00Z","status":"shipped","totalCents":1,"refundedCents":0,"items":[],"returnInProgress":true}"""
+        assertEquals("Return received — refund on its way", PvJson.decodeFromString(MyOrder.serializer(), json).returnNote)
+    }
+
     @Test fun showsTheDayItWasPlaced() {
         assertEquals("Dec 2, 2026", orders[0].placedOn(Locale.US, ZoneId.of("America/Los_Angeles")))
     }

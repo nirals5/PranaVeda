@@ -47,6 +47,8 @@ data class MyOrder(
     val carrier: String? = null,
     val trackingNumber: String? = null,
     val trackingUrl: String? = null,
+    /** KAN-63: items came back and their refund isn't sent yet. */
+    val returnInProgress: Boolean = false,
 ) {
     val itemLines: List<String> get() = items.map { "${it.name}${it.option?.let { o -> " ($o)" } ?: ""} × ${it.quantity}" }
 
@@ -59,6 +61,9 @@ data class MyOrder(
 
     val refundNote: String?
         get() = if (refundedCents > 0 && status != BuyerStatus.Refunded) "${Money.format(refundedCents)} refunded" else null
+
+    val returnNote: String?
+        get() = if (returnInProgress) "Return received — refund on its way" else null
 
     fun placedOn(locale: Locale = Locale.getDefault(), zone: ZoneId = ZoneId.systemDefault()): String {
         val instant = runCatching { Instant.parse(createdAt) }.getOrNull() ?: return ""

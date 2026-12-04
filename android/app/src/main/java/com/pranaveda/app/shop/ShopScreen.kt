@@ -427,6 +427,7 @@ private fun OrderRow(order: MyOrder) {
             }
         }
         order.refundNote?.let { Text(it, style = Pv.caption, color = Pv.terracotta) }
+        order.returnNote?.let { Text(it, style = Pv.caption, color = Pv.terracotta) }
     }
 }
 

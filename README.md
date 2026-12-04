@@ -512,14 +512,15 @@ The Android app has the same shop as the iPhone app (`android/app/src/main/java/
 
 The shop's admins can process orders from the iPhone app as well as the website's `/admin/orders`. Signed in, the You tab shows **Orders (admin)** when `GET /api/shop/admin/me` says the account is an admin (`SHOP_ADMIN_EMAILS`); everyone else never sees it, and the server refuses them anyway. It uses the same `/api/shop/admin/*` endpoints as the website, with the app's Bearer token (the endpoints' same-origin check only applies to browsers, which send an `Origin` header). No server changes.
 
-- **Orders**: the website's tabs (All, To ship, Needs attention, Shipped, Refunded), search by number, email or name, and pull to refresh.
-- **An order**: buyer and address, items with returned counts, totals and refunds, tracking link and history, worded as on the website. **Mark shipped** (carrier and tracking number, checked as the server checks them) and **Return received** (how many came back, back in stock or damaged) are on the order itself.
-- **Low stock** and **Refunds** are in the Orders screen's menu. Refunds waiting for approval can be approved by the other refund admin (`SHOP_REFUND_ADMINS`); the server's limits apply, and a sign-in older than 15 minutes shows a Sign in again prompt. New refunds are still made on the website.
+- **Orders**: the website's tabs (All, To ship, Needs attention, Returns to refund, Shipped, Refunded), search by number, email or name, and pull to refresh.
+- **An order**: buyer and address, items with returned counts, totals and refunds, tracking link and history, worded as on the website. **Mark shipped** (carrier and tracking number, checked as the server checks them) and **Process return** (how many came back, back in stock or damaged) are on the order itself.
+- **Refunds for returned items (KAN-63)**: after Process return, or on any order with returned items still to refund, a refund admin can refund what's owed (confirm step, same limits: over $75 it becomes a request for the other refund admin). Other refunds (damaged, cancelled, goodwill) are still made on the website.
+- **Low stock** and **Refunds** are in the Orders screen's menu. Refunds waiting for approval can be approved by the other refund admin (`SHOP_REFUND_ADMINS`); the server's limits apply, and a sign-in older than 15 minutes shows a Sign in again prompt.
 - Buyer details are only held while the screens are open, never saved on the phone, and dropped on sign-out. Code: `ios/PranaVeda/Models/ShopAdmin*.swift`, `Networking/ShopAdminAPI.swift`, `Features/Shop/AdminOrdersView.swift`; tests in `ios/PranaVedaTests/ShopAdminTests.swift`.
 
 #### My orders (KAN-54)
 
-Signed in, the Profile screen has a **My orders** panel (`src/components/MyOrders.tsx`). It lists each order's number, date, items, total and status (Being prepared, Shipped or Refunded), with a tracking link once it's shipped and any partial refund. With no orders, it says so and offers the Shop tab.
+Signed in, the Profile screen has a **My orders** panel (`src/components/MyOrders.tsx`). It lists each order's number, date, items, total and status (Being prepared, Shipped or Refunded), with a tracking link once it's shipped and any partial refund. Once a return has been recorded and until its refund is sent, it says **Return received — refund on its way** (KAN-63; the same on the iPhone and Android apps, from `returnInProgress`). With no orders, it says so and offers the Shop tab.
 
 - `GET /api/shop/orders` returns only the signed-in buyer's orders (`api/_lib/shopMyOrders.ts`). It never includes the address or email, and the store's own "needs attention" status shows to the buyer as Being prepared.
 - **Guest orders** placed with the account's email are linked to the account the first time the list loads. An account only stores its email once Google or Apple has verified it, so the match is the same person. Letter case doesn't matter.
@@ -527,11 +528,11 @@ Signed in, the Profile screen has a **My orders** panel (`src/components/MyOrder
 
 #### Admin orders page (KAN-52, KAN-53)
 
-`/admin/orders` is for the people in `SHOP_ADMIN_EMAILS`. They reach it from the **Shop orders** row on their Profile screen, which only admins see: the app asks `GET /api/shop/admin/me`, so the admin list never reaches the browser (KAN-58). The page has the app's look, with the PranaVeda logo and a **Back to PranaVeda** link, both leading home (KAN-60); the packing slip prints plain. It opens on all orders, with tabs for To ship, Needs attention, Shipped and Refunded, and search by order number, email or name.
+`/admin/orders` is for the people in `SHOP_ADMIN_EMAILS`. They reach it from the **Shop orders** row on their Profile screen, which only admins see: the app asks `GET /api/shop/admin/me`, so the admin list never reaches the browser (KAN-58). The page has the app's look, with the PranaVeda logo and a **Back to PranaVeda** link, both leading home (KAN-60); the packing slip prints plain. It opens on all orders, with tabs for To ship, Needs attention, Returns to refund, Shipped and Refunded, and search by order number, email or name.
 
 - **Mark shipped** records the carrier and tracking number. USPS, UPS and FedEx tracking numbers become links.
 - **Print packing slip** prints the items and address, without prices.
-- **Return received** records how many of each item came back. Items marked back in stock are added to stock; untick that for damaged items. A return can't exceed what's still out.
+- **Process return** records how many of each item came back. Items marked back in stock are added to stock; untick that for damaged items. A return can't exceed what's still out. For a refund admin it also shows **Refund $X for the items** with **Record return and refund** (goes straight to the refund's confirm step) or **Record return only** (see Returns below).
 - **Low stock** lists what has three or fewer left.
 - Each order keeps a history of who did what and when (`shop_order_events`).
 
@@ -551,11 +552,18 @@ Signed in, the Profile screen has a **My orders** panel (`src/components/MyOrder
 
 - Orders from the last 90 days only, and never more than is left unrefunded, counting refunds already made or on their way.
 - Making or approving a refund needs a sign-in from the last 15 minutes (the session's start, which a token refresh doesn't change); otherwise the page asks the admin to sign in again.
-- A reason (returned, damaged, cancelled or goodwill) and a note on every refund. A returned-items refund needs Return received first; after Return received, the order offers **Refund these items** with the amount filled in.
+- A reason (returned, damaged, cancelled or goodwill) and a note on every refund. A returned-items refund needs a return recorded first, and can't be more than is owed for the returned items (see Returns below).
 - Each refund attempt has an id from the browser, which is also Stripe's idempotency key, so pressing again after a timeout can't refund twice. The daily cap and approvals are decided inside one locked transaction, so two admins at once can't slip past it.
 - Every refund and request alerts the admins by email (KAN-51), and the order's history records who, how much and why. The **Refunds** panel on the page shows today's total, requests waiting for approval, and the last 7 days' refunds, flagging any with no return recorded.
 - Stripe's webhook still sets the order's refunded total. When it reports a refund already recorded from the admin page, it marks it confirmed instead of adding a second history entry.
 - The limits are `REFUND_LIMITS` in `api/_lib/shopRefunds.ts`. Routes: `POST /api/shop/admin/orders/:number/refunds`, `POST /api/shop/admin/refunds/:id/approve` and `GET /api/shop/admin/refunds`, rate-limited (`RATE_LIMIT_REFUND`, 5 a minute and 50 a day by default) and same-site only.
+
+**Returns (KAN-63).** A return and its refund are one job that nobody can lose track of (`api/_lib/shopReturns.ts`):
+
+- **What's owed** for an order's returned items is worked out by the server, never stored: each returned item's price × how many came back, minus refunds with reason "returned" that are sent, on their way or waiting for approval (a request older than 7 days no longer counts), and never more than is left to refund on the order. So a refund made in Stripe's dashboard also settles it. The admin orders list and order carry it as `returnOwedCents` and `returnPendingCents`.
+- **Returns to refund** (`GET /api/shop/admin/orders?status=to_refund`, a tab on the website and the iPhone app) lists orders with returned items still to refund or a refund for them waiting for approval. Any such order shows **Refund $X for returned items**, after a reload and for the other admin too.
+- **The cap.** A "returned" refund can't be more than the returned items' value minus what's already covered (409 `over_returned`), checked again at approval, inside the same lock as the other limits. Once every item has come back, shipping can be refunded with them: the website's **Refund shipping too** tick box, unticked until the returns policy (KAN-55) decides. Every other limit is unchanged, including the other refund admin's approval over $75.
+- **The buyer** sees "Return received — refund on its way" in My orders until the refund is sent. There's no email for it yet; Stripe's refund receipt follows the refund.
 
 #### Emails (KAN-51)
 
