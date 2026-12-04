@@ -137,7 +137,7 @@ npm run android:beta -- --notes "What to try in this build"
 ### Once, before the first build
 
 1. **Firebase console** → the PranaVeda project → **Release & Monitor → App Distribution** → **Get started** for the Android app (`com.pranaveda.app`).
-2. **Testers & Groups** → add a group with the alias **`beta-testers`**, and add the testers' emails.
+2. **Testers & Groups** → the group is **PranaVeda Beta Testers** (ID `pranaveda-beta-testers`, set in `scripts/androidBeta.ts`). Add testers' emails to it. A group's ID can't be changed, so a new group means changing `BETA_GROUP` too.
 3. **Sign the Firebase CLI in on the Mac.** It opens a browser and the login stays on the Mac; nothing goes in the repo:
 
    ```bash

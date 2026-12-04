@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkTree, distributeArgs, notesFrom, signerProblem, versionFor } from '../scripts/androidBeta.js';
+import { BETA_GROUP, checkTree, distributeArgs, notesFrom, signerProblem, versionFor } from '../scripts/androidBeta.js';
 
 // KAN-66: npm run android:beta sends a release build to Firebase App
 // Distribution's beta testers. These are its decisions, without Gradle, git or
@@ -83,6 +83,10 @@ describe('the Firebase command', () => {
       '--groups', 'beta-testers',
       '--release-notes', '- KAN-65 (#157)',
     ]);
+  });
+
+  it("uses the group made in the Firebase console, whose ID can't be renamed", () => {
+    expect(BETA_GROUP).toBe('pranaveda-beta-testers');
   });
 
   it('refuses without the Firebase app id', () => {
