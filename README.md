@@ -528,7 +528,7 @@ Signed in, the Profile screen has a **My orders** panel (`src/components/MyOrder
 
 #### Admin orders page (KAN-52, KAN-53)
 
-`/admin/orders` is for the people in `SHOP_ADMIN_EMAILS`. They reach it from the **Shop orders** row on their Profile screen, which only admins see: the app asks `GET /api/shop/admin/me`, so the admin list never reaches the browser (KAN-58). The page has the app's look, with the PranaVeda logo and a **Back to PranaVeda** link, both leading home (KAN-60); the packing slip prints plain. It opens on all orders, with tabs for To ship, Needs attention, Returns to refund, Shipped and Refunded, and search by order number, email or name.
+`/admin/orders` is for the people in `SHOP_ADMIN_EMAILS`. They reach it from the **Orders (admin)** row on their Profile screen (named as on the iPhone, KAN-65), which only admins see: the app asks `GET /api/shop/admin/me`, so the admin list never reaches the browser (KAN-58). The page has the app's look, with the PranaVeda logo and a **Back to PranaVeda** link, both leading home (KAN-60); the packing slip prints plain. It opens on all orders, with tabs for To ship, Needs attention, Returns to refund, Shipped and Refunded, and search by order number, email or name.
 
 - **Mark shipped** records the carrier and tracking number. USPS, UPS and FedEx tracking numbers become links.
 - **Print packing slip** prints the items and address, without prices.
