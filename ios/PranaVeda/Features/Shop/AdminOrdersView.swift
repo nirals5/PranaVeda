@@ -55,6 +55,7 @@ struct AdminOrdersView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     tabs
+                    if let refunds = admin.refunds, !refunds.pending.isEmpty { waitingForApproval(refunds) }
                     if let orders = admin.orders {
                         if orders.isEmpty {
                             Text(admin.search.isEmpty ? "No orders here." : "No orders match.")
@@ -92,7 +93,27 @@ struct AdminOrdersView: View {
                 .accessibilityLabel("Refunds and low stock")
             }
         }
-        .task { await admin.loadOrders() }
+        .task {
+            await admin.loadOrders()
+            await admin.loadRefunds() // requests waiting for approval, and whether this admin can refund
+        }
+    }
+
+    // KAN-63: refunds waiting for approval, at the top as on the website, with
+    // Approve for the other refund admin.
+    private func waitingForApproval(_ refunds: AdminRefunds) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Waiting for approval").sectionLabel().accessibilityAddTraits(.isHeader)
+            ForEach(refunds.pending) { r in
+                PendingRefundRow(admin: admin, refund: r) {
+                    NavigationLink("Open \(r.number)") { AdminOrderView(admin: admin, auth: auth, number: r.number) }
+                        .font(Theme.bodySmall)
+                }
+            }
+            ApprovalProblems(admin: admin, auth: auth)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
     }
 
     /// The website's tabs, as a row of chips.
@@ -170,7 +191,10 @@ struct AdminOrderView: View {
                     }
                     .padding(16)
                 }
-                .refreshable { await admin.open(number) }
+                .refreshable {
+                    await admin.loadRefunds()
+                    await admin.open(number)
+                }
             } else if let problem = admin.problem {
                 Text(problem).font(Theme.body).foregroundStyle(Theme.terracotta).padding(32)
             } else {
@@ -181,8 +205,8 @@ struct AdminOrderView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: number) {
             recordingReturn = false
+            await admin.loadRefunds() // first: whether this admin can refund, and requests waiting
             await admin.open(number)
-            if admin.refunds == nil { await admin.loadRefunds() } // whether this admin can refund
         }
         .onDisappear { if admin.order?.number == number { admin.close() } }
     }
@@ -274,13 +298,13 @@ struct AdminOrderView: View {
     // KAN-63: the refund for returned items. Over the direct limit it's a
     // request for the other refund admin; other refunds stay on the website.
     private func showsReturnRefund(_ order: AdminOrder) -> Bool {
-        admin.returnRefund != nil || admin.notice != nil || order.pendingForReturns > 0 || (admin.canRefund && order.owedForReturns > 0)
+        admin.returnRefund != nil || admin.notice != nil || !admin.pendingRefunds(for: order.number).isEmpty || (admin.canRefund && order.owedForReturns > 0)
     }
 
     private func returnRefund(_ order: AdminOrder) -> some View {
         let limits = admin.refunds?.limits ?? .standard
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Refund for returned items").sectionLabel().accessibilityAddTraits(.isHeader)
+            Text("Refunds").sectionLabel().accessibilityAddTraits(.isHeader)
             if let refund = admin.returnRefund {
                 let approval = refund.needsApproval(limits)
                 Text("Refund \(Money.format(refund.amountCents)) to \(order.email). \(refund.note). Already refunded: \(Money.format(order.refundedCents)). Refunds can’t be undone.\(approval ? " Over \(Money.format(limits.directMaxCents)), so the other refund admin approves it before it’s sent." : "")")
@@ -304,10 +328,10 @@ struct AdminOrderView: View {
                 Button("Refund \(Money.format(order.owedForReturns)) for returned items") { admin.offerReturnRefund() }
                     .font(Theme.body.weight(.medium))
             }
-            if order.pendingForReturns > 0 {
-                Text("A refund of \(Money.format(order.pendingForReturns)) for returned items is waiting for the other refund admin’s approval.")
-                    .font(Theme.bodySmall).foregroundStyle(Theme.stone700)
+            ForEach(admin.pendingRefunds(for: order.number)) { r in
+                PendingRefundRow(admin: admin, refund: r) { EmptyView() }
             }
+            if !admin.pendingRefunds(for: order.number).isEmpty { ApprovalProblems(admin: admin, auth: auth, showsProblem: false) } // the summary shows problems
             if let notice = admin.notice {
                 Text(notice).font(Theme.bodySmall).foregroundStyle(Theme.stone700)
             }
@@ -455,28 +479,9 @@ struct AdminRefundsView: View {
                 Text("Nothing waiting.").font(Theme.bodySmall).foregroundStyle(Theme.stone700)
             }
             ForEach(refunds.pending) { r in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(r.number) · \(Money.format(r.amountCents))").font(Theme.itemTitle).foregroundStyle(Theme.ink)
-                    Text("\(r.reason): \(r.note)").font(Theme.bodySmall).foregroundStyle(Theme.stone700)
-                    Text("Asked for by \(r.requestedBy)").font(Theme.caption).foregroundStyle(Theme.stone500)
-                    if r.requestedBy.lowercased() == refunds.you {
-                        Text("Waiting for the other refund admin.").font(Theme.caption).foregroundStyle(Theme.stone500)
-                    } else if refunds.canRefund && refunds.enabled {
-                        Button("Approve \(Money.format(r.amountCents))") { Task { _ = await admin.approve(r) } }
-                            .font(Theme.body.weight(.medium))
-                            .disabled(admin.busy)
-                    }
-                }
-                .accessibilityElement(children: .contain)
+                PendingRefundRow(admin: admin, refund: r) { EmptyView() }
             }
-            if admin.needsSignIn {
-                Text("For safety, approving needs a sign-in from the last \(refunds.limits.signInMinutes) minutes. Sign in again, then approve again.")
-                    .font(Theme.bodySmall).foregroundStyle(Color(hex: 0x7E4F41))
-                SignInAgain(auth: auth) { admin.signedInAgain() }
-            }
-            if let problem = admin.problem {
-                Text(problem).font(Theme.bodySmall).foregroundStyle(Theme.terracotta)
-            }
+            ApprovalProblems(admin: admin, auth: auth)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
@@ -498,6 +503,53 @@ struct AdminRefundsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
+    }
+}
+
+/// A refund request waiting for approval: Approve for the other refund admin,
+/// a plain "waiting" for the admin who asked (KAN-63).
+private struct PendingRefundRow<Extra: View>: View {
+    let admin: ShopAdminStore
+    let refund: PendingRefund
+    @ViewBuilder let extra: () -> Extra
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(refund.number) · \(Money.format(refund.amountCents)) refund").font(Theme.itemTitle).foregroundStyle(Theme.ink)
+            Text("\(refund.reason): \(refund.note)").font(Theme.bodySmall).foregroundStyle(Theme.stone700)
+            if admin.canApprove(refund) {
+                Text("Asked for by \(refund.requestedBy)").font(Theme.caption).foregroundStyle(Theme.stone500)
+                Button("Approve \(Money.format(refund.amountCents))") { Task { _ = await admin.approve(refund) } }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(hex: 0x9A4A4A))
+                    .disabled(admin.busy)
+            } else if refund.requestedBy.lowercased() == admin.refunds?.you.lowercased() {
+                Text("You asked for this; waiting for the other refund admin to approve it.").font(Theme.caption).foregroundStyle(Theme.stone500)
+            } else {
+                Text("Asked for by \(refund.requestedBy); waiting for a refund admin to approve it.").font(Theme.caption).foregroundStyle(Theme.stone500)
+            }
+            extra()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Why an approval didn't go through, and the sign-in-again prompt.
+private struct ApprovalProblems: View {
+    let admin: ShopAdminStore
+    let auth: AuthStore
+    var showsProblem = true
+
+    var body: some View {
+        if admin.needsSignIn && admin.returnRefund == nil {
+            Text("For safety, approving needs a sign-in from the last \((admin.refunds?.limits ?? .standard).signInMinutes) minutes. Sign in again, then approve again.")
+                .font(Theme.bodySmall).foregroundStyle(Color(hex: 0x7E4F41))
+            SignInAgain(auth: auth) { admin.signedInAgain() }
+        }
+        if showsProblem, let problem = admin.problem, admin.returnRefund == nil {
+            Text(problem).font(Theme.bodySmall).foregroundStyle(Theme.terracotta)
+        }
     }
 }
 

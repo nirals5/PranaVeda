@@ -316,17 +316,21 @@ struct ShopAdminStoreTests {
     // KAN-63: refunding returned items from the app, with the website's limits.
     @Test func refundsReturnedItemsOnceWithTheSameId() async throws {
         var reply = (200, #"{"status":"sent"}"#)
+        var paid = false
+        let settled = adminOrderJSON.replacingOccurrences(of: #""returnOwedCents":2500"#, with: #""returnOwedCents":0"#)
         AdminStub.reset { r in
-            if r.path == "/api/shop/admin/orders/PV-1042/refunds" { return reply }
+            if r.path == "/api/shop/admin/orders/PV-1042/refunds" {
+                if reply.0 == 200 { paid = true }
+                return reply
+            }
             if r.path == "/api/shop/admin/refunds" { return (200, refundsJSON) }
-            return (200, #"{"order":\#(adminOrderJSON)}"#)
+            return (200, #"{"order":\#(paid ? settled : adminOrderJSON)}"#)
         }
         let admin = store()
         await admin.loadRefunds()
         await admin.open("PV-1042")
         #expect(admin.canRefund)
-        admin.offerReturnRefund()
-        let offered = try #require(admin.returnRefund)
+        let offered = try #require(admin.returnRefund) // ready to confirm as the order opens
         #expect(offered.amountCents == 2500)
         #expect(offered.reason == "returned")
         #expect(offered.note == "Returned: Leo bag × 1")
@@ -375,6 +379,43 @@ struct ShopAdminStoreTests {
         admin.offerReturnRefund()
         #expect(!(await admin.sendReturnRefund()))
         #expect(admin.problem == "That's more than is owed for the returned items. Reload the order to see refunds made since.")
+    }
+
+    @Test func opensAnOrderOwingARefundWithItReadyToConfirm() async {
+        AdminStub.reset { r in r.path == "/api/shop/admin/refunds" ? (200, refundsJSON) : (200, #"{"order":\#(adminOrderJSON)}"#) }
+        let admin = store()
+        await admin.loadRefunds()
+        await admin.open("PV-1042")
+        #expect(admin.returnRefund?.amountCents == 2500)
+        admin.cancelReturnRefund() // Not now
+        #expect(admin.returnRefund == nil)
+    }
+
+    @Test func showsWhoCanApproveARequestAndApprovesItFromTheOrder() async throws {
+        // refundsJSON: a $90 request on PV-1042 asked for by niral@; this admin is hetan@.
+        var approved = false
+        let none = refundsJSON.replacingOccurrences(of: #""pending":\[\{.*\}\],"#, with: #""pending":[],"#, options: .regularExpression)
+        AdminStub.reset { r in
+            if r.method == "POST" { approved = true; return (200, #"{"status":"sent"}"#) }
+            if r.path == "/api/shop/admin/refunds" { return (200, approved ? none : refundsJSON) }
+            return (200, #"{"order":\#(adminOrderJSON)}"#)
+        }
+        let admin = store()
+        await admin.loadRefunds()
+        await admin.open("PV-1042")
+        let waiting = admin.pendingRefunds(for: "PV-1042")
+        #expect(waiting.map(\.amountCents) == [9000])
+        #expect(admin.pendingRefunds(for: "PV-1").isEmpty)
+        #expect(admin.canApprove(waiting[0]))
+        #expect(await admin.approve(waiting[0]))
+        #expect(AdminStub.requests(to: "/api/shop/admin/orders/PV-1042").count == 2) // the order reloaded
+        #expect(admin.pendingRefunds(for: "PV-1042").isEmpty)
+
+        // The admin who asked for it waits for the other one.
+        let mine = refundsJSON.replacingOccurrences(of: #""requestedBy":"niral@example.com""#, with: #""requestedBy":"hetan@example.com""#)
+        AdminStub.reset { _ in (200, mine) }
+        await admin.loadRefunds()
+        #expect(!admin.canApprove(try #require(admin.refunds?.pending.first)))
     }
 
     @Test func offersNoReturnRefundToAnAdminWhoCantRefund() async {

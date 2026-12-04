@@ -28,6 +28,16 @@ final class ShopAdminStore {
     /// Whether this admin can refund from the app (SHOP_REFUND_ADMINS, refunds on).
     var canRefund: Bool { refunds?.enabled == true && refunds?.canRefund == true }
 
+    /// Refund requests waiting for approval on one order.
+    func pendingRefunds(for number: String) -> [PendingRefund] {
+        refunds?.pending.filter { $0.number == number } ?? []
+    }
+
+    /// Only the other refund admin can approve a request.
+    func canApprove(_ refund: PendingRefund) -> Bool {
+        canRefund && refund.requestedBy.lowercased() != refunds?.you.lowercased()
+    }
+
     /// A valid access token while signed in (AuthStore.validAccessToken).
     var accessToken: (@MainActor () async -> String?)?
 
@@ -75,6 +85,8 @@ final class ShopAdminStore {
         do {
             order = try await api.adminOrder(number, token: token)
             loadFailed = false
+            // KAN-63: a refund owed for returned items opens ready to confirm.
+            if returnRefund == nil { offerReturnRefund() }
         } catch let refusal as AdminRefusal {
             problem = refusal.text()
         } catch {
@@ -184,6 +196,8 @@ final class ShopAdminStore {
             try await api.approveRefund(refund.id, token: token)
             needsSignIn = false
             await loadRefunds()
+            if order?.number == refund.number { await open(refund.number) } // its refunded total and what's owed change
+            await loadOrders()
             return true
         } catch let refusal as AdminRefusal where refusal.error == "sign_in_again" {
             needsSignIn = true
