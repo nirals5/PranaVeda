@@ -125,4 +125,16 @@ describe.skipIf(!runnable)('my orders, real database', () => {
     const again = await account('mytest-gone@example.com');
     expect(await numbers(again, 'mytest-gone@example.com')).toEqual([]);
   });
+
+  it('says a return was received until its refund is sent (KAN-63)', async () => {
+    const a = await account('mytest-return@example.com');
+    const number = await placeOrder('mytest-return@example.com', a);
+    const find = async () => (await mine.ordersFor(a, 'mytest-return@example.com')).find((o) => o.number === number)!;
+    expect((await find()).returnInProgress).toBe(false);
+    await admin.receiveReturn(number, [{ sku: SKU, quantity: 1, resellable: true }], 'owner@example.com');
+    expect((await find()).returnInProgress).toBe(true);
+    const [o] = await getDb().select({ pi: shopOrders.stripePaymentIntent }).from(shopOrders).where(eq(shopOrders.number, number));
+    await checkout.refund(`evt_my_${Date.now()}`, o.pi!, 5800, true);
+    expect((await find()).returnInProgress).toBe(false);
+  });
 });

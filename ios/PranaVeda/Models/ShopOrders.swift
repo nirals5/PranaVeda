@@ -37,8 +37,13 @@ struct MyOrder: Decodable, Hashable, Identifiable, Sendable {
     let carrier: String?
     let trackingNumber: String?
     let trackingUrl: String?
+    /// KAN-63: items came back and their refund isn't sent yet (nil from a
+    /// server before KAN-63).
+    let returnInProgress: Bool?
 
     var id: String { number }
+
+    var returnNote: String? { returnInProgress == true ? "Return received — refund on its way" : nil }
 
     var itemLines: [String] {
         items.map { "\($0.name)\($0.option.map { " (\($0))" } ?? "") × \($0.quantity)" }

@@ -77,7 +77,7 @@ export default function MyOrders({ auth, onOpenShop }: { auth: Pick<Auth, 'statu
                 <span className="ml-auto text-[14px] font-sans font-semibold text-[#2D3436]">{formatPrice(o.totalCents)}</span>
               </div>
               <p className="text-[13.5px] font-sans text-stone-700">{o.items.map(itemText).join(', ')}</p>
-              {(o.trackingNumber || o.refundedCents > 0) && (
+              {(o.trackingNumber || o.refundedCents > 0 || o.returnInProgress) && (
                 <p className="text-[13px] font-sans text-stone-600 flex flex-wrap gap-x-3">
                   {o.trackingUrl ? (
                     <a href={o.trackingUrl} target="_blank" rel="noopener noreferrer" className="underline text-[#71608E]">
@@ -91,6 +91,8 @@ export default function MyOrders({ auth, onOpenShop }: { auth: Pick<Auth, 'statu
                     )
                   )}
                   {o.refundedCents > 0 && o.status !== 'refunded' && <span className="text-[#7E4F41]">{formatPrice(o.refundedCents)} refunded</span>}
+                  {/* KAN-63: items came back, their refund isn't sent yet. */}
+                  {o.returnInProgress && <span className="text-[#7E4F41]">Return received — refund on its way</span>}
                 </p>
               )}
             </li>

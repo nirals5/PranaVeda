@@ -2,6 +2,7 @@ import type { Express, Request, Response } from 'express';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { getDb, schema } from './db.js';
 import { requireUser } from './http.js';
+import { returnOwedSql, returnPendingSql } from './shopReturns.js';
 import { trackingUrl } from './shopShipping.js';
 
 // My orders (KAN-54): GET /api/shop/orders, a signed-in buyer's own orders,
@@ -20,6 +21,8 @@ export interface MyOrder {
   carrier: string | null;
   trackingNumber: string | null;
   trackingUrl: string | null;
+  // KAN-63: items came back and their refund hasn't been sent yet.
+  returnInProgress: boolean;
 }
 
 export interface MyOrdersStore {
@@ -75,6 +78,7 @@ export const dbMyOrdersStore: MyOrdersStore = {
         refundedCents: shopOrders.refundedCents,
         carrier: shopOrders.carrier,
         trackingNumber: shopOrders.trackingNumber,
+        returnInProgress: sql<boolean>`(${returnOwedSql('shop_orders')} > 0 or ${returnPendingSql('shop_orders')} > 0)`,
       })
       .from(shopOrders)
       .where(eq(shopOrders.userId, userId))
@@ -85,7 +89,7 @@ export const dbMyOrdersStore: MyOrdersStore = {
       .select({ orderId: shopOrderItems.orderId, name: shopOrderItems.name, option: shopOrderItems.option, priceCents: shopOrderItems.priceCents, quantity: shopOrderItems.quantity })
       .from(shopOrderItems)
       .where(inArray(shopOrderItems.orderId, orders.map((o) => o.id)));
-    return orders.map(({ id, number, createdAt, status, carrier, trackingNumber, ...o }) => ({
+    return orders.map(({ id, number, createdAt, status, carrier, trackingNumber, returnInProgress, ...o }) => ({
       number: number ?? '',
       createdAt: (createdAt instanceof Date ? createdAt : new Date(createdAt)).toISOString(),
       status: buyerStatus(status),
@@ -94,6 +98,7 @@ export const dbMyOrdersStore: MyOrdersStore = {
       carrier,
       trackingNumber,
       trackingUrl: carrier && trackingNumber ? trackingUrl(carrier, trackingNumber) : null,
+      returnInProgress: Boolean(returnInProgress),
     }));
   },
 };

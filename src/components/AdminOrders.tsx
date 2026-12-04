@@ -17,6 +17,7 @@ const TABS: { status: string; label: string }[] = [
   { status: '', label: 'All' },
   { status: 'paid', label: 'To ship' },
   { status: 'needs_attention', label: 'Needs attention' },
+  { status: 'to_refund', label: 'Returns to refund' }, // KAN-63: returned items not yet refunded
   { status: 'shipped', label: 'Shipped' },
   { status: 'refunded', label: 'Refunded' },
 ];
@@ -101,7 +102,8 @@ const refundProblem = (error: string | undefined, message: string | undefined, l
     over_cap: `Over ${formatPrice(limits.maxCents)}: make this refund in Stripe’s dashboard.`,
     over_daily: `That would go over today's ${formatPrice(limits.dailyCents)} limit for refunds from this page. Make it in Stripe’s dashboard, or wait until tomorrow.`,
     too_old: `This order is more than ${limits.orderAgeDays} days old: refund it in Stripe’s dashboard.`,
-    no_return: 'Record the returned items with Return received first.',
+    no_return: 'Record the returned items with Process return first.',
+    over_returned: "That's more than is owed for the returned items. Reload the order to see refunds made since.",
     no_payment: 'This order has no Stripe payment to refund.',
     stripe_refused: `Stripe refused the refund${message ? `: ${message}` : '.'}`,
     try_again: "Stripe didn't confirm the refund. Press the button again: it won't be refunded twice.",
@@ -144,21 +146,35 @@ function OrderPanel({
   const returnLines = order.items
     .filter((i) => (back[i.sku]?.quantity ?? 0) > 0)
     .map((i) => ({ sku: i.sku, quantity: back[i.sku].quantity, resellable: back[i.sku].resellable }));
+  // KAN-63: the refund that goes with this return. Shipping can be added once
+  // every item is back (unticked until the returns policy, KAN-55, says).
+  const [refundShipping, setRefundShipping] = useState(false);
+  const allBackAfter = order.items.every((i) => i.returnedQuantity + (back[i.sku]?.quantity ?? 0) >= i.quantity);
+  const offerShipping = allBackAfter && order.shippingCents > 0;
+  const withShipping = offerShipping && refundShipping;
+  const returnItemsCents = order.items.reduce((n, i) => n + i.priceCents * (back[i.sku]?.quantity ?? 0), 0);
 
   // Refund (KAN-59): an inline form, then a confirm step. The id stays the
   // same for this refund, so pressing again after a timeout can't refund twice.
   const [refunding, setRefunding] = useState<{ id: string; amount: string; reason: string; note: string; reviewing: boolean } | null>(null);
   const [refundNotice, setRefundNotice] = useState<string | null>(null);
   const [needSignIn, setNeedSignIn] = useState(false);
-  const [lastReturn, setLastReturn] = useState<{ cents: number; note: string } | null>(null);
   const remainingCents = Math.max(0, order.totalCents - order.refundedCents);
+  const returnRefundCents = Math.min(returnItemsCents + (withShipping ? order.shippingCents : 0), remainingCents);
+  // What's owed for items returned earlier, from the server, so it's offered
+  // after a reload or to the other admin too.
+  const owedCents = Math.min(order.returnOwedCents, remainingCents);
+  const returnedNote = `Returned: ${order.items
+    .filter((i) => i.returnedQuantity > 0)
+    .map((i) => `${itemLabel(i)} × ${i.returnedQuantity}`)
+    .join(', ')}`;
   const canRefund = !!refunds?.enabled && !!refunds.canRefund && remainingCents > 0;
   const limits = refunds?.limits;
-  const openRefund = (cents = remainingCents, reason = '', note = '') => {
+  const openRefund = (cents = remainingCents, reason = '', note = '', reviewing = false) => {
     setRefundNotice(null);
     setNeedSignIn(false);
     setProblem(null);
-    setRefunding({ id: newRefundId(), amount: (cents / 100).toFixed(2), reason, note, reviewing: false });
+    setRefunding({ id: newRefundId(), amount: (cents / 100).toFixed(2), reason, note, reviewing });
   };
   const refundCents = refunding && /^\d+(\.\d{1,2})?$/.test(refunding.amount.trim()) ? Math.round(parseFloat(refunding.amount) * 100) : 0;
   const amountProblem =
@@ -187,7 +203,6 @@ function OrderPanel({
     if (response.ok && (body.status === 'sent' || body.status === 'requested')) {
       setRefunding(null);
       setNeedSignIn(false);
-      setLastReturn(null);
       setRefundNotice(
         body.status === 'sent'
           ? `Refund of ${formatPrice(refundCents)} sent. Stripe confirms it in a moment, then the order's refunded total updates.`
@@ -198,7 +213,9 @@ function OrderPanel({
     else setProblem(refundProblem(body.error, body.message, limits));
   };
 
-  const saveReturn = async () => {
+  // Records the return; with a refund, goes straight to the refund's confirm
+  // step. If the refund isn't made, the order waits under Returns to refund.
+  const saveReturn = async (andRefund: boolean) => {
     setBusy(true);
     setProblem(null);
     const { response } = await fetchWithSession(`/api/shop/admin/orders/${order.number}/return`, {
@@ -210,12 +227,11 @@ function OrderPanel({
     setBusy(false);
     if (response.ok && body.order) {
       const returned = order.items.filter((i) => (back[i.sku]?.quantity ?? 0) > 0);
-      setLastReturn({
-        cents: returned.reduce((n, i) => n + i.priceCents * back[i.sku].quantity, 0),
-        note: `Returned: ${returned.map((i) => `${itemLabel(i)} × ${back[i.sku].quantity}`).join(', ')}`,
-      });
+      const note = `Returned: ${returned.map((i) => `${itemLabel(i)} × ${back[i.sku].quantity}`).join(', ')}${withShipping ? ', with shipping' : ''}`;
+      if (andRefund && returnRefundCents > 0) openRefund(returnRefundCents, 'returned', note, true);
       setReturning(false);
       setBack({});
+      setRefundShipping(false);
       onChanged(body.order);
     } else setProblem(body.error === 'too_many' ? "That's more than is still out. Reload the order and try again." : "Couldn't record the return. Try again.");
   };
@@ -363,43 +379,63 @@ function OrderPanel({
           </>
         )}
         {returning ? (
-          <>
-            <button
-              onClick={saveReturn}
-              disabled={returnLines.length === 0 || busy}
-              className={BTN_PRIMARY}
-            >
-              <Undo2 className="w-4 h-4" aria-hidden="true" />
-              Save return
-            </button>
-            <button
-              onClick={() => {
-                setReturning(false);
-                setBack({});
-              }}
-              className={BTN_QUIET}
-            >
-              Cancel
-            </button>
-          </>
+          <div className="w-full space-y-3">
+            {canRefund && returnLines.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 text-[14px] font-sans text-stone-700">
+                <span>{withShipping ? `Refund ${formatPrice(returnRefundCents)} for the items and shipping` : `Refund ${formatPrice(returnRefundCents)} for the items`}</span>
+                {offerShipping && (
+                  <label className="flex items-center gap-1.5 text-[13px] text-stone-600">
+                    <input
+                      type="checkbox"
+                      aria-label="Refund shipping too"
+                      checked={refundShipping}
+                      onChange={(e) => setRefundShipping(e.target.checked)}
+                      className="accent-[#8A79A5]"
+                    />
+                    Refund shipping too ({formatPrice(order.shippingCents)})
+                  </label>
+                )}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-3">
+              {canRefund && (
+                <button onClick={() => saveReturn(true)} disabled={returnLines.length === 0 || returnRefundCents === 0 || busy} className={BTN_PRIMARY}>
+                  <BadgeDollarSign className="w-4 h-4" aria-hidden="true" />
+                  Record return and refund
+                </button>
+              )}
+              <button onClick={() => saveReturn(false)} disabled={returnLines.length === 0 || busy} className={canRefund ? BTN_SECONDARY : BTN_PRIMARY}>
+                <Undo2 className="w-4 h-4" aria-hidden="true" />
+                Record return only
+              </button>
+              <button
+                onClick={() => {
+                  setReturning(false);
+                  setBack({});
+                  setRefundShipping(false);
+                }}
+                className={BTN_QUIET}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
         ) : (
-          canReturn && (
+          canReturn &&
+          !refunding && (
             <button
               onClick={() => setReturning(true)}
               className={BTN_SECONDARY}
             >
               <Undo2 className="w-4 h-4" aria-hidden="true" />
-              Return received
+              Process return
             </button>
           )
         )}
-        {canRefund && !refunding && !returning && lastReturn && lastReturn.cents > 0 && (
-          <button
-            onClick={() => openRefund(Math.min(lastReturn.cents, remainingCents), 'returned', lastReturn.note)}
-            className={BTN_PRIMARY}
-          >
+        {canRefund && !refunding && !returning && owedCents > 0 && (
+          <button onClick={() => openRefund(owedCents, 'returned', returnedNote)} className={BTN_PRIMARY}>
             <BadgeDollarSign className="w-4 h-4" aria-hidden="true" />
-            Refund these items ({formatPrice(Math.min(lastReturn.cents, remainingCents))})
+            Refund {formatPrice(owedCents)} for returned items
           </button>
         )}
         {canRefund && !refunding && !returning && (
@@ -416,6 +452,11 @@ function OrderPanel({
           Print packing slip
         </button>
       </div>
+      {order.returnPendingCents > 0 && (
+        <p className="text-[13.5px] font-sans text-stone-700">
+          A refund of {formatPrice(order.returnPendingCents)} for returned items is waiting for the other refund admin’s approval.
+        </p>
+      )}
       {refunding && limits && (
         <div className="rounded-[20px] border border-white/80 bg-white/60 backdrop-blur-lg p-4 space-y-3 shadow-[0_10px_30px_rgba(138,121,165,0.10)]">
           {!refunding.reviewing ? (
@@ -805,6 +846,11 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
                   {o.shippingName ?? o.email} <span className="text-stone-400">· {o.itemCount} {o.itemCount === 1 ? 'item' : 'items'}</span>
                 </span>
                 <span className="text-[14px] font-sans font-semibold text-[#2D3436]">{formatPrice(o.totalCents)}</span>
+                {(o.returnOwedCents > 0 || o.returnPendingCents > 0) && (
+                  <span className="text-[12px] font-mono uppercase tracking-wider font-bold text-[#7E4F41]">
+                    {o.returnOwedCents > 0 ? 'Return to refund' : 'Refund awaiting approval'}
+                  </span>
+                )}
                 <StatusPill status={o.status} />
               </button>
               {open?.number === o.number && (
@@ -813,13 +859,26 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
                   onChanged={(o2) => {
                     // Stays in view with its new status, so the tracking link can be checked.
                     setOpen(o2);
-                    setOrders((list) => list && list.map((x) => (x.number === o2.number ? { ...x, status: o2.status } : x)));
+                    setOrders((list) =>
+                      list && list.map((x) => (x.number === o2.number ? { ...x, status: o2.status, returnOwedCents: o2.returnOwedCents, returnPendingCents: o2.returnPendingCents } : x))
+                    );
                     setStockCheck((n) => n + 1); // a return may have put stock back
                   }}
                   onPrint={() => setSlip({ ...open })}
                   refunds={refunds}
                   signIn={signIn}
-                  onRefunded={() => void refreshRefunds()}
+                  onRefunded={() => {
+                    void refreshRefunds();
+                    // What's owed for returned items changes with the refund (KAN-63).
+                    void get(`/api/shop/admin/orders/${o.number}`)
+                      .then(async (res) => {
+                        if (!res.ok) return;
+                        const fresh = ((await res.json()) as { order: OrderDetail }).order;
+                        setOpen((cur) => (cur?.number === fresh.number ? fresh : cur));
+                        setOrders((list) => list && list.map((x) => (x.number === fresh.number ? { ...x, returnOwedCents: fresh.returnOwedCents, returnPendingCents: fresh.returnPendingCents } : x)));
+                      })
+                      .catch(() => {});
+                  }}
                 />
               )}
             </li>

@@ -14,10 +14,20 @@ struct AdminOrderSummary: Decodable, Hashable, Identifiable, Sendable {
     let shippingName: String?
     let totalCents: Int
     let itemCount: Int
+    /// KAN-63: returned items not yet refunded, and refunds for them waiting
+    /// for approval (nil from a server before KAN-63).
+    let returnOwedCents: Int?
+    let returnPendingCents: Int?
 
     var id: String { number }
     var statusLabel: String { AdminOrder.label(for: status) }
     var placedOn: String { AdminOrder.when(createdAt) }
+    /// Shown on the row while a return still needs its refund, as on the website.
+    var returnFlag: String? {
+        if (returnOwedCents ?? 0) > 0 { return "Return to refund" }
+        if (returnPendingCents ?? 0) > 0 { return "Refund awaiting approval" }
+        return nil
+    }
 }
 
 struct AdminOrderItem: Decodable, Hashable, Sendable {
@@ -109,10 +119,12 @@ struct AdminOrder: Decodable, Hashable, Sendable {
     let trackingNumber: String?
     let items: [AdminOrderItem]
     let history: [AdminOrderEvent]
+    let returnOwedCents: Int?
+    let returnPendingCents: Int?
 
-    /// The website's tabs: All, then each status.
+    /// The website's tabs: All, then each status, with Returns to refund (KAN-63).
     static let tabs: [(status: String, label: String)] = [
-        ("", "All"), ("paid", "To ship"), ("needs_attention", "Needs attention"), ("shipped", "Shipped"), ("refunded", "Refunded"),
+        ("", "All"), ("paid", "To ship"), ("needs_attention", "Needs attention"), ("to_refund", "Returns to refund"), ("shipped", "Shipped"), ("refunded", "Refunded"),
     ]
 
     static func label(for status: String) -> String {
@@ -131,6 +143,14 @@ struct AdminOrder: Decodable, Hashable, Sendable {
     /// Only a paid order, or one that needs attention, can be shipped.
     var canShip: Bool { status == "paid" || status == "needs_attention" }
     var canReturn: Bool { items.contains { $0.stillOut > 0 } }
+
+    /// What's owed for returned items, never more than is left to refund.
+    var owedForReturns: Int { min(returnOwedCents ?? 0, max(0, totalCents - refundedCents)) }
+    var pendingForReturns: Int { returnPendingCents ?? 0 }
+    /// The note on a refund for returned items, as the website writes it.
+    var returnedNote: String {
+        "Returned: " + items.filter { $0.returnedQuantity > 0 }.map { "\($0.label) × \($0.returnedQuantity)" }.joined(separator: ", ")
+    }
 
     var addressLines: [String] {
         guard let a = shippingAddress else { return [] }
@@ -194,6 +214,25 @@ struct ReturnLine: Encodable, Equatable, Sendable {
         }
         return out.isEmpty ? nil : out
     }
+}
+
+/// A refund for returned items (KAN-63). Its id stays the same while it's
+/// retried, so the server and Stripe send it once.
+struct ReturnRefund: Encodable, Equatable, Sendable {
+    let id: String
+    let amountCents: Int
+    let reason: String
+    let note: String
+
+    init(order: AdminOrder, id: String = UUID().uuidString.lowercased()) {
+        self.id = id
+        amountCents = order.owedForReturns
+        reason = "returned"
+        note = order.returnedNote
+    }
+
+    /// Over the direct limit, the other refund admin approves it first.
+    func needsApproval(_ limits: RefundLimits) -> Bool { amountCents > limits.directMaxCents }
 }
 
 struct LowStockRow: Decodable, Hashable, Identifiable, Sendable {
@@ -265,6 +304,7 @@ struct AdminRefusal: Error, Equatable, Sendable {
         case "not_found": "That order or refund wasn’t found. Reload to see the latest."
         case "not_admin": "Your account isn’t one of the shop’s admins."
         case "over_remaining": "That's more than is left to refund. Reload the order to see refunds made since."
+        case "over_returned": "That's more than is owed for the returned items. Reload the order to see refunds made since."
         case "over_cap": "Over \(Money.format(limits.maxCents)): make this refund in Stripe’s dashboard."
         case "over_daily": "That would go over today's \(Money.format(limits.dailyCents)) limit for refunds from this page. Make it in Stripe’s dashboard, or wait until tomorrow."
         case "too_old": "This order is more than \(limits.orderAgeDays) days old: refund it in Stripe’s dashboard."

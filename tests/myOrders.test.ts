@@ -22,6 +22,7 @@ beforeEach(() => {
       carrier: 'USPS',
       trackingNumber: '9400 1',
       trackingUrl: 'https://tools.usps.com/go/TrackConfirmAction?tLabels=94001',
+      returnInProgress: true,
     },
     {
       number: 'PV-1020',
@@ -33,6 +34,7 @@ beforeEach(() => {
       carrier: null,
       trackingNumber: null,
       trackingUrl: null,
+      returnInProgress: false,
     },
   ];
   vi.stubGlobal(
@@ -75,6 +77,13 @@ describe('My orders', () => {
     const paid = screen.getByRole('listitem', { name: /PV-1020/ });
     expect(within(paid).queryByRole('link')).toBeNull();
     expect(paid.textContent).toContain('$20 refunded');
+  });
+
+  it('says when a return has been received and its refund is on its way (KAN-63)', async () => {
+    show();
+    const shipped = await screen.findByRole('listitem', { name: /PV-1021/ });
+    expect(shipped.textContent).toContain('Return received — refund on its way');
+    expect(screen.getByRole('listitem', { name: /PV-1020/ }).textContent).not.toContain('Return received');
   });
 
   it('with no orders, says so and offers the Shop', async () => {

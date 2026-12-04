@@ -3,6 +3,7 @@ import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { getDb, schema } from './db.js';
 import { isSameOrigin, requireUser } from './http.js';
 import { LOW_STOCK } from './shop.js';
+import { returnOwedSql, returnPendingSql } from './shopReturns.js';
 import { CARRIERS, trackingUrl } from './shopShipping.js';
 
 export { CARRIERS, trackingUrl };
@@ -13,6 +14,9 @@ export { CARRIERS, trackingUrl };
 
 export const ORDER_STATUSES = ['paid', 'needs_attention', 'shipped', 'refunded'] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
+// KAN-63: a filter, not a status: orders with returned items still to
+// refund, or a refund for them waiting for approval.
+export const TO_REFUND = 'to_refund';
 
 
 export interface OrderSummary {
@@ -23,6 +27,8 @@ export interface OrderSummary {
   shippingName: string | null;
   totalCents: number;
   itemCount: number;
+  returnOwedCents: number; // returned items not yet refunded (KAN-63, shopReturns.ts)
+  returnPendingCents: number; // refunds for returned items waiting for approval
 }
 
 export interface OrderDetail extends OrderSummary {
@@ -128,7 +134,7 @@ export function registerAdminRoutes(app: Express, deps: { store: AdminStore; use
   app.get('/api/shop/admin/orders', async (req, res) => {
     try {
       if (!(await admin(req, res))) return;
-      const status = (ORDER_STATUSES as readonly string[]).includes(String(req.query.status)) ? String(req.query.status) : undefined;
+      const status = ([...ORDER_STATUSES, TO_REFUND] as readonly string[]).includes(String(req.query.status)) ? String(req.query.status) : undefined;
       const q = typeof req.query.q === 'string' && req.query.q.trim() ? req.query.q.trim().slice(0, 100) : undefined;
       const orders = await store.listOrders({ status, q });
       orders.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -204,7 +210,10 @@ const iso = (d: Date | string) => (d instanceof Date ? d.toISOString() : new Dat
 export const dbAdminStore: AdminStore = {
   async listOrders({ status, q }) {
     const filters = [];
-    if (status) filters.push(eq(shopOrders.status, status));
+    const owed = returnOwedSql('shop_orders');
+    const pending = returnPendingSql('shop_orders');
+    if (status === TO_REFUND) filters.push(sql`(${owed} > 0 or ${pending} > 0)`);
+    else if (status) filters.push(eq(shopOrders.status, status));
     if (q) filters.push(or(ilike(shopOrders.number, `%${q}%`), ilike(shopOrders.email, `%${q}%`), ilike(shopOrders.shippingName, `%${q}%`)));
     const rows = await getDb()
       .select({
@@ -215,19 +224,28 @@ export const dbAdminStore: AdminStore = {
         shippingName: shopOrders.shippingName,
         totalCents: shopOrders.totalCents,
         itemCount: sql<number>`coalesce((select sum(${shopOrderItems.quantity}) from ${shopOrderItems} where ${shopOrderItems.orderId} = ${shopOrders.id}), 0)::int`,
+        returnOwedCents: sql<number>`${owed}::int`,
+        returnPendingCents: sql<number>`${pending}::int`,
       })
       .from(shopOrders)
       .where(filters.length ? and(...filters) : undefined)
       .orderBy(desc(shopOrders.createdAt))
       .limit(200);
-    return rows.map((r) => ({ ...r, number: r.number ?? '', status: r.status as OrderStatus, createdAt: iso(r.createdAt) }));
+    return rows.map((r) => ({
+      ...r,
+      number: r.number ?? '',
+      status: r.status as OrderStatus,
+      createdAt: iso(r.createdAt),
+      returnOwedCents: Number(r.returnOwedCents),
+      returnPendingCents: Number(r.returnPendingCents),
+    }));
   },
 
   async getOrder(number) {
     const db = getDb();
     const [o] = await db.select().from(shopOrders).where(eq(shopOrders.number, number));
     if (!o) return null;
-    const [items, history] = await Promise.all([
+    const [items, history, owed] = await Promise.all([
       db
         .select({
           sku: shopOrderItems.sku,
@@ -244,7 +262,9 @@ export const dbAdminStore: AdminStore = {
         .from(shopOrderEvents)
         .where(eq(shopOrderEvents.orderId, o.id))
         .orderBy(asc(shopOrderEvents.at), asc(shopOrderEvents.id)),
+      db.execute(sql`select ${returnOwedSql('o')}::int as owed, ${returnPendingSql('o')}::int as pending from ${shopOrders} o where o.id = ${o.id}`),
     ]);
+    const money = ((owed as { rows?: Record<string, unknown>[] }).rows ?? [])[0] ?? {};
     return {
       number: o.number ?? '',
       status: o.status as OrderStatus,
@@ -262,6 +282,8 @@ export const dbAdminStore: AdminStore = {
       trackingNumber: o.trackingNumber,
       items,
       history: history.map((h) => ({ ...h, at: iso(h.at) })),
+      returnOwedCents: Number(money.owed ?? 0),
+      returnPendingCents: Number(money.pending ?? 0),
     };
   },
 
