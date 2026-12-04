@@ -302,6 +302,16 @@ describe('checkout from the iPhone app (KAN-56)', () => {
     expect(params.success_url).toMatch(/\/api\/shop\/app-return\?session=\{CHECKOUT_SESSION_ID\}$/);
   });
 
+  it('treats the Android app the same way (KAN-57)', async () => {
+    const { app, stripe } = appWith();
+    const res = await request(app).post('/api/shop/checkout').send({ client: 'android', lines: [{ sku: 'PV-1', quantity: 1 }] });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ url: 'https://checkout.stripe.com/c/pay/cs_test_1', id: 'cs_test_1' });
+    const params = stripe.createSession.mock.calls[0][0] as Stripe.Checkout.SessionCreateParams;
+    expect(params.success_url).toMatch(/\/api\/shop\/app-return\?session=\{CHECKOUT_SESSION_ID\}$/);
+    expect(params.cancel_url).toMatch(/\/api\/shop\/app-return\?cancel=1$/);
+  });
+
   it('leaves the website’s checkout as it was', async () => {
     const { app, stripe } = appWith();
     const res = await request(app).post('/api/shop/checkout').send({ client: 'web', lines: [{ sku: 'PV-1', quantity: 1 }] });
