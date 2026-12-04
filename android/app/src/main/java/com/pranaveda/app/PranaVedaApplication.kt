@@ -96,6 +96,13 @@ class PranaVedaApplication : Application() {
     /** "Hey Amrita" while the app is open (opt-in), shared by the chat and the practice screens. */
     val heyAmrita: HeyAmrita by lazy { HeyAmrita(this) }
 
+    /** The shop (KAN-57): products, the cart (on the phone, and the account's while signed in), checkout. */
+    val shop: com.pranaveda.app.shop.ShopStore by lazy {
+        com.pranaveda.app.shop.ShopStore(com.pranaveda.app.shop.ShopApi(), getSharedPreferences("pranaveda", MODE_PRIVATE), appScope).also {
+            it.accessToken = { auth.validAccessToken() }
+        }
+    }
+
     /** Kept for as long as the app runs, so the reflection is asked for once per launch. */
     val insight: DailyInsightStore by lazy { DailyInsightStore() }
 

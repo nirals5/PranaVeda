@@ -71,6 +71,13 @@ import kotlinx.coroutines.launch
 @Composable
 fun AccountScreen(auth: AuthStore, chat: ChatViewModel? = null, onBegin: () -> Unit = {}) {
     var notice by remember { mutableStateOf<String?>(null) }
+    val shop = (LocalContext.current.applicationContext as PranaVedaApplication).shop
+    // My orders (KAN-57), shown in place of the You tab, as the iPhone app does.
+    var showingShopOrders by remember { mutableStateOf(false) }
+    if (showingShopOrders && auth.user != null) {
+        com.pranaveda.app.shop.MyOrdersScreen(shop) { showingShopOrders = false }
+        return
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -95,6 +102,7 @@ fun AccountScreen(auth: AuthStore, chat: ChatViewModel? = null, onBegin: () -> U
                 SignedOut(auth, onStart = { notice = null })
             }
             (auth.problem ?: notice)?.let { Text(it, style = Pv.bodySmall, color = Pv.terracotta) }
+            if (user != null && shop.isOpen) com.pranaveda.app.shop.ShopOrdersRow { showingShopOrders = true }
             chat?.let { ExperienceSetting(it) }
             LocationCard(app.place, app.arrival)
             CalendarCard(app.calendar)

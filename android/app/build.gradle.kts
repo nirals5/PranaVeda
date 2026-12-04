@@ -128,6 +128,8 @@ dependencies {
     // Arrival reminders: geofences, so arrivals are noticed with the app closed.
     implementation(libs.play.services.location)
     implementation(libs.androidx.credentials)
+    // Stripe's checkout page in a Custom Tab, where Google Pay works (KAN-57).
+    implementation(libs.androidx.browser)
     implementation(libs.androidx.credentials.play.services)
     implementation(libs.googleid)
     // Home-screen widgets.

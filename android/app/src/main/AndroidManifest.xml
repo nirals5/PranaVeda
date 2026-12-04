@@ -61,17 +61,28 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- The widgets' links: pranaveda://talk, pranaveda://you, pranaveda://ritual/<id>. -->
+            <!-- The widgets' links: pranaveda://talk, pranaveda://you, pranaveda://ritual/<id>; and back from
+                 Stripe's page: pranaveda://shop/order?session=…, pranaveda://shop/cart (KAN-57). singleTask, so that
+                 link returns to this screen and closes the Custom Tab instead of opening a second copy. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="pranaveda" />
+            </intent-filter>
+            <!-- Back from Stripe's page (KAN-57): Chrome only follows a web page's link into an app
+                 whose filter is BROWSABLE. Only pranaveda://shop is, so a web page can't open the
+                 other links (talk, ritual, …). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="pranaveda" android:host="shop" />
             </intent-filter>
             <!-- Long-press the app icon: Talk to Amrita, Start my practice. -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
