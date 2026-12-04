@@ -116,6 +116,52 @@ to test a locally built release:
 "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/keytool" -list -v -keystore ~/Keys/pranaveda-upload.jks -alias upload | grep SHA1
 ```
 
+## Beta testers (Firebase)
+
+Before the app is on Google Play, testers get it through **Firebase App
+Distribution** (free), in the same Firebase project as push notifications
+(KAN-66). One command builds the release APK from `main`, checks it's signed
+with the upload key, sends it to the testers, and tags the commit:
+
+```bash
+npm run android:beta -- --notes "What to try in this build"
+```
+
+- **Where it comes from:** `main` only, matching GitHub, with no changes to tracked files. Untracked drafts are fine.
+- **Version:** `versionCode` is the number of commits on `main` and `versionName` is `0.1.<that number>`, so every build is newer and testers' phones offer the update.
+- **Notes:** without `--notes`, they list the pull requests merged since the last beta. The last beta is the newest `android-beta-<versionCode>` tag, which the command pushes after each upload.
+- **Signing:** it refuses an APK that's unsigned or signed with the debug key.
+- **Server:** the build talks to production (`https://pranaveda.app`).
+- **Trying it out:** `npm run android:beta -- --dry-run` builds and checks everything, then prints the upload it would make, without uploading or tagging. It also works from a branch, with a warning.
+
+### Once, before the first build
+
+1. **Firebase console** → the PranaVeda project → **Release & Monitor → App Distribution** → **Get started** for the Android app (`com.pranaveda.app`).
+2. **Testers & Groups** → add a group with the alias **`beta-testers`**, and add the testers' emails.
+3. **Sign the Firebase CLI in on the Mac.** It opens a browser and the login stays on the Mac; nothing goes in the repo:
+
+   ```bash
+   npx -y firebase-tools@15.37.0 login
+   ```
+
+4. **Google sign-in for beta builds:** in Google Cloud → APIs & Services → Credentials, add an **Android** OAuth client for package `com.pranaveda.app` with the upload key's SHA-1. To print it:
+
+   ```bash
+   "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/keytool" -list -v -keystore ~/Keys/pranaveda-upload.jks -alias upload | grep SHA1
+   ```
+
+   Until it's added, Google sign-in in beta builds fails with a "developer error"; other ways of signing in still work.
+
+### What testers do
+
+1. Open the invite email from Firebase and accept it, on the Android phone.
+2. Install **App Tester** when asked, and allow it to install apps ("Install unknown apps").
+3. Install PranaVeda from App Tester. Later builds arrive as an email and an update in App Tester.
+
+### Moving to Google Play later
+
+Play installs are signed with Google's app signing key, so a phone with the Firebase build has to uninstall it once before installing from Play. That's avoided if, when the Play listing is created, Play App Signing is given the upload key as the app signing key (KAN-12).
+
 ## Google sign-in
 
 - The app asks Google for an ID token issued to the **web** OAuth client (`pv.googleWebClientId`, defaulting to the one in `app/build.gradle.kts`). Android's Credential Manager requires that, and the server already accepts it, so the server needs no Android-specific setting.
