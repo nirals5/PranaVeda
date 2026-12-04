@@ -16,6 +16,7 @@ const order = (number: string): MyOrder => ({
   carrier: 'USPS',
   trackingNumber: '9400 1',
   trackingUrl: 'https://tools.usps.com/go/TrackConfirmAction?tLabels=94001',
+  returnInProgress: false,
 });
 
 class FakeStore implements MyOrdersStore {

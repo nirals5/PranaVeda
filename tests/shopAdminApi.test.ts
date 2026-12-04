@@ -14,6 +14,8 @@ const summary = (number: string, status: OrderSummary['status'], createdAt: stri
   shippingName: 'Test Buyer',
   totalCents: 6300,
   itemCount: 1,
+  returnOwedCents: 0,
+  returnPendingCents: 0,
 });
 
 class FakeStore implements AdminStore {
@@ -127,6 +129,12 @@ describe('/api/shop/admin', () => {
     const paid = await request(app).get('/api/shop/admin/orders?status=paid&q=buyer').set('Authorization', ADMIN);
     expect(paid.body.orders.map((o: OrderSummary) => o.number)).toEqual(['PV-1001']);
     expect(store.lastQuery).toEqual({ status: 'paid', q: 'buyer' });
+  });
+
+  it('lists returns still to refund (KAN-63)', async () => {
+    const { app, store } = appWith();
+    await request(app).get('/api/shop/admin/orders?status=to_refund').set('Authorization', ADMIN);
+    expect(store.lastQuery).toEqual({ status: 'to_refund', q: undefined });
   });
 
   it('ignores a status it doesn’t know', async () => {

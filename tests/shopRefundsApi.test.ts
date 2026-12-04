@@ -31,6 +31,7 @@ class FakeStore implements RefundStore {
     refundedCents: 0,
     outstandingCents: 0,
     hasReturn: true,
+    returnCapCents: 13000,
   };
   rows = new Map<string, RefundRow>();
   spentToday = 0;
@@ -55,6 +56,7 @@ class FakeStore implements RefundStore {
     if (row.requestedBy === approver) return { result: 'own_request' as const };
     if (new Date(row.createdAt).getTime() < NOW.getTime() - REFUND_LIMITS.requestDays * 86_400_000) return { result: 'expired' as const };
     if (this.spentToday + row.amountCents > REFUND_LIMITS.dailyCents) return { result: 'over_daily' as const };
+    if (row.reason === 'returned' && row.amountCents > this.ctx.returnCapCents) return { result: 'over_returned' as const };
     Object.assign(row, { status: 'sending', approvedBy: approver });
     this.spentToday += row.amountCents;
     return { result: 'ok' as const, row: { ...row, paymentIntent: this.ctx.paymentIntent } };
@@ -229,6 +231,30 @@ describe('POST /api/shop/admin/orders/:number/refunds', () => {
     store.ctx.hasReturn = false;
     expect((await refund(app, body({ reason: 'returned' }))).body.error).toBe('no_return');
     expect((await refund(app, body({ reason: 'cancelled' }))).body.status).toBe('sent');
+    expect(gateway.calls).toHaveLength(1);
+  });
+
+  it('never refunds returned items for more than is owed for them (KAN-63)', async () => {
+    const { app, store, gateway } = appWith();
+    store.ctx.returnCapCents = 4650; // one item back, nothing refunded for it yet
+    const res = await refund(app, body({ reason: 'returned', amountCents: 4651 }));
+    expect([res.status, res.body.error]).toEqual([409, 'over_returned']);
+    expect(gateway.calls).toEqual([]);
+    // Other reasons aren't held to it.
+    expect((await refund(app, body({ id: ID2, reason: 'goodwill', amountCents: 5000 }))).body.status).toBe('sent');
+    expect((await refund(app, body({ reason: 'returned', amountCents: 4650 }))).body.status).toBe('sent');
+  });
+
+  it('keeps the second approver for a returned-items refund over $75, checking what’s owed again (KAN-63)', async () => {
+    const { app, store, gateway } = appWith();
+    store.ctx.returnCapCents = 9300;
+    const res = await refund(app, body({ reason: 'returned', amountCents: 9300 }));
+    expect([res.status, res.body.status]).toEqual([200, 'requested']);
+    expect(gateway.calls).toEqual([]);
+    store.ctx.returnCapCents = 4650; // part of it was refunded another way meanwhile
+    expect((await approve(app, ID)).body.error).toBe('over_returned');
+    store.ctx.returnCapCents = 9300;
+    expect((await approve(app, ID)).body.status).toBe('sent');
     expect(gateway.calls).toHaveLength(1);
   });
 

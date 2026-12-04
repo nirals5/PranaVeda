@@ -41,7 +41,7 @@ async function cleanUp() {
 
 let n = 0;
 const tag = () => `${Date.now()}_${++n}`;
-async function placeOrder() {
+async function placeOrder(shippingCents = 0) {
   const t = tag();
   await checkout.reserve(`chk_rfa_${t}`, [line], new Date(Date.now() + 30 * 60 * 1000), null);
   const made = await checkout.complete(`evt_rfa_${t}`, `chk_rfa_${t}`, {
@@ -49,9 +49,9 @@ async function placeOrder() {
     stripePaymentIntent: `pi_rfa_${t}`,
     email: 'rfatest-buyer@example.com',
     subtotalCents: 12000,
-    shippingCents: 0,
+    shippingCents,
     taxCents: 0,
-    totalCents: 12000,
+    totalCents: 12000 + shippingCents,
     currency: 'usd',
     shippingName: 'Rfatest Buyer',
     shippingAddress: { line1: '1 Test Street', city: 'Testville', state: 'TX', postal_code: '78701', country: 'US' },
@@ -163,5 +163,50 @@ describe.skipIf(!runnable)('refunds from the admin page, real database', () => {
         [other.number, 1500, 'stripe', false],
       ].sort()
     );
+  });
+
+  it('works out what’s owed for returned items, and holds “returned” refunds to it (KAN-63)', async () => {
+    const limits = roomy();
+    const { number, pi } = await placeOrder();
+    const listed = async () => (await admin.listOrders({ status: 'to_refund' })).some((o) => o.number === number);
+    expect(await refunds.start(newRefund(number, 1000, 'hetan@example.com', 'returned'), 'direct', limits)).toBe('over_returned'); // nothing back yet
+    expect(await listed()).toBe(false);
+
+    await admin.receiveReturn(number, [{ sku: SKU, quantity: 1, resellable: true }], 'hetan@example.com');
+    expect((await refunds.context(number))?.returnCapCents).toBe(6000);
+    expect(await admin.getOrder(number)).toMatchObject({ returnOwedCents: 6000, returnPendingCents: 0 });
+    expect(await listed()).toBe(true);
+    expect(await refunds.start(newRefund(number, 6001, 'hetan@example.com', 'returned'), 'request', limits)).toBe('over_returned');
+
+    // A request covers it, but the order stays listed until it's approved.
+    const req = newRefund(number, 6000, 'hetan@example.com', 'returned');
+    expect(await refunds.start(req, 'request', limits)).toBe('ok');
+    expect(await admin.getOrder(number)).toMatchObject({ returnOwedCents: 0, returnPendingCents: 6000 });
+    expect(await listed()).toBe(true);
+    expect(await refunds.start(newRefund(number, 100, 'niral@example.com', 'returned'), 'direct', limits)).toBe('over_returned');
+    expect((await refunds.approve(req.id, 'niral@example.com', limits, new Date())).result).toBe('ok');
+    await refunds.markSent(req.id, 're_vitest_4');
+    expect(await admin.getOrder(number)).toMatchObject({ returnOwedCents: 0, returnPendingCents: 0 });
+    expect(await listed()).toBe(false);
+
+    // The other item comes back; refunded in Stripe's dashboard instead, it leaves the list.
+    await admin.receiveReturn(number, [{ sku: SKU, quantity: 1, resellable: false }], 'hetan@example.com');
+    expect((await admin.getOrder(number))?.returnOwedCents).toBe(6000);
+    expect(await listed()).toBe(true);
+    await checkout.refund(`evt_rfa_${tag()}`, pi, 12000, true);
+    expect((await admin.getOrder(number))?.returnOwedCents).toBe(0);
+    expect(await listed()).toBe(false);
+  });
+
+  it('lets shipping be refunded with the items only once everything has come back (KAN-63)', async () => {
+    const limits = roomy();
+    const { number } = await placeOrder(800);
+    await admin.receiveReturn(number, [{ sku: SKU, quantity: 1, resellable: true }], 'hetan@example.com');
+    expect((await refunds.context(number))?.returnCapCents).toBe(6000);
+    expect(await refunds.start(newRefund(number, 6800, 'hetan@example.com', 'returned'), 'request', limits)).toBe('over_returned'); // no shipping yet
+    await admin.receiveReturn(number, [{ sku: SKU, quantity: 1, resellable: true }], 'hetan@example.com');
+    expect((await refunds.context(number))?.returnCapCents).toBe(12800);
+    expect((await admin.getOrder(number))?.returnOwedCents).toBe(12000); // the items; shipping is the admin's choice
+    expect(await refunds.start(newRefund(number, 12800, 'hetan@example.com', 'returned'), 'request', limits)).toBe('ok');
   });
 });

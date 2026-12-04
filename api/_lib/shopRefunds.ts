@@ -7,6 +7,7 @@ import { isSameOrigin, requireUser } from './http.js';
 import { limitRequest } from './rateLimit.js';
 import { isAdmin } from './shopAdmin.js';
 import { defaultNotifier } from './shopEmail.js';
+import { returnCapSql } from './shopReturns.js';
 import type { ShopNotifier } from './shopNotify.js';
 
 // Refunds from the admin orders page (KAN-59). Stripe's dashboard still works
@@ -51,6 +52,10 @@ export interface RefundContext {
   refundedCents: number; // what Stripe has confirmed
   outstandingCents: number; // sent from here, not yet confirmed by Stripe
   hasReturn: boolean; // Return received recorded for any item
+  // KAN-63: the most a "returned" refund can still be: the returned items'
+  // value (and shipping, once everything is back) minus "returned" refunds
+  // sent, on their way or waiting for approval.
+  returnCapCents: number;
 }
 
 export interface NewRefund {
@@ -78,10 +83,10 @@ export interface WeekRefund {
   hasReturn: boolean;
 }
 
-export type StartResult = 'ok' | 'not_found' | 'conflict' | 'over_remaining' | 'over_daily';
+export type StartResult = 'ok' | 'not_found' | 'conflict' | 'over_remaining' | 'over_returned' | 'over_daily';
 export type ApproveResult =
   | { result: 'ok'; row: RefundRow & { paymentIntent: string | null } }
-  | { result: 'not_found' | 'not_pending' | 'own_request' | 'expired' | 'over_remaining' | 'over_daily' };
+  | { result: 'not_found' | 'not_pending' | 'own_request' | 'expired' | 'over_remaining' | 'over_returned' | 'over_daily' };
 
 export interface RefundStore {
   context(number: string): Promise<RefundContext | null>;
@@ -267,6 +272,7 @@ export function registerRefundRoutes(app: Express, deps: RefundDeps) {
       if (wanted.amountCents > limits.maxCents) return res.status(409).json({ error: 'over_cap' });
       if (wanted.amountCents > ctx.totalCents - ctx.refundedCents - ctx.outstandingCents) return res.status(409).json({ error: 'over_remaining' });
       if (wanted.reason === 'returned' && !ctx.hasReturn) return res.status(409).json({ error: 'no_return' });
+      if (wanted.reason === 'returned' && wanted.amountCents > ctx.returnCapCents) return res.status(409).json({ error: 'over_returned' });
 
       const row: NewRefund = { ...wanted, number, requestedBy: actor };
       const kind = wanted.amountCents > limits.directMaxCents ? 'request' : 'direct';
@@ -366,7 +372,8 @@ export const dbRefundStore: RefundStore = {
     const result = await getDb().execute(sql`
       select o.id, o.number, o.email, o.stripe_payment_intent, o.created_at, o.total_cents, o.refunded_cents,
              ${outstandingSql(sql`o.id`)}::int as outstanding,
-             exists (select 1 from ${schema.shopOrderItems} i where i.order_id = o.id and i.returned_quantity > 0) as has_return
+             exists (select 1 from ${schema.shopOrderItems} i where i.order_id = o.id and i.returned_quantity > 0) as has_return,
+             ${returnCapSql('o')}::int as return_cap
       from ${shopOrders} o where o.number = ${number}`);
     const o = rowsOf(result)[0];
     if (!o) return null;
@@ -380,6 +387,7 @@ export const dbRefundStore: RefundStore = {
       refundedCents: Number(o.refunded_cents),
       outstandingCents: Number(o.outstanding),
       hasReturn: Boolean(o.has_return),
+      returnCapCents: Number(o.return_cap),
     };
   },
 
@@ -401,6 +409,7 @@ export const dbRefundStore: RefundStore = {
           from ${shopOrders} o
           where o.number = ${refund.number}
             and o.total_cents - o.refunded_cents - ${outstandingSql(sql`o.id`)} >= ${refund.amountCents}
+            ${refund.reason === 'returned' ? sql`and ${returnCapSql('o')} >= ${refund.amountCents}` : sql``}
             ${direct ? sql`and ${todaySql} + ${refund.amountCents} <= ${limits.dailyCents}` : sql``}
           on conflict (id) do nothing
           returning id, order_id
@@ -420,6 +429,7 @@ export const dbRefundStore: RefundStore = {
     const ctx = await this.context(refund.number);
     if (!ctx) return 'not_found';
     if (refund.amountCents > ctx.totalCents - ctx.refundedCents - ctx.outstandingCents) return 'over_remaining';
+    if (refund.reason === 'returned' && refund.amountCents > ctx.returnCapCents) return 'over_returned';
     return 'over_daily';
   },
 
@@ -435,6 +445,7 @@ export const dbRefundStore: RefundStore = {
           and r.created_at >= ${since}::timestamptz
           and r.amount_cents <= ${limits.maxCents}
           and o.total_cents - o.refunded_cents - ${outstandingSql(sql`o.id`, id)} >= r.amount_cents
+          and (r.reason <> 'returned' or ${returnCapSql('o', id)} >= r.amount_cents)
           and ${todaySql} + r.amount_cents <= ${limits.dailyCents}
         returning r.id`),
     ]);
@@ -449,6 +460,8 @@ export const dbRefundStore: RefundStore = {
     if (iso(r.created_at as string) < since) return { result: 'expired' };
     const ctx = await this.context(String(r.number));
     if (ctx && Number(r.amount_cents) > ctx.totalCents - ctx.refundedCents - ctx.outstandingCents) return { result: 'over_remaining' };
+    // The context counts this request as covering the return; without it, is there room?
+    if (ctx && r.reason === 'returned' && ctx.returnCapCents < 0) return { result: 'over_returned' };
     return { result: 'over_daily' };
   },
 
