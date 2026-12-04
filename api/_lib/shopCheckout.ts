@@ -254,7 +254,9 @@ export function registerCheckoutRoutes(app: Express, deps: CheckoutDeps) {
     res.setHeader('Cache-Control', 'no-store');
     if (!isSameOrigin(req)) return res.status(403).json({ error: 'cross_origin' });
     const wanted = checkoutRequest(req.body);
-    const fromApp = (req.body as { client?: unknown } | undefined)?.client === 'ios';
+    // The iPhone (KAN-56) and Android (KAN-57) apps come back through /api/shop/app-return.
+    const client = (req.body as { client?: unknown } | undefined)?.client;
+    const fromApp = client === 'ios' || client === 'android';
     if (!wanted) return res.status(400).json({ error: 'invalid_cart' });
     let checkoutId: string | null = null;
     try {
