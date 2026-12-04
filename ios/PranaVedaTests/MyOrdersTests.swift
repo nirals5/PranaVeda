@@ -38,6 +38,14 @@ struct MyOrdersTests {
         #expect(partly.trackingURL == nil)
     }
 
+    // KAN-63: items came back and their refund isn't sent yet. An older
+    // server that doesn't say reads as no return.
+    @Test func saysWhenAReturnHasBeenReceived() throws {
+        #expect(try orders()[0].returnNote == nil)
+        let json = #"{"number":"PV-1","createdAt":"2026-12-02T18:30:00.000Z","status":"shipped","totalCents":1,"refundedCents":0,"items":[],"carrier":null,"trackingNumber":null,"trackingUrl":null,"returnInProgress":true}"#
+        #expect(try JSONDecoder().decode(MyOrder.self, from: Data(json.utf8)).returnNote == "Return received — refund on its way")
+    }
+
     @Test func datesTheOrderOnTheBuyersCalendar() throws {
         let order = try orders()[0]
         #expect(order.placedOn(locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "America/Los_Angeles")!) == "Dec 2, 2026")

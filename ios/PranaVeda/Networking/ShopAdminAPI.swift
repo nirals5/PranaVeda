@@ -75,6 +75,13 @@ extension APIClient {
         try await admin(adminRequest("api/shop/admin/refunds", token: token), as: AdminRefunds.self)
     }
 
+    /// A refund for returned items (KAN-63): "sent", or "requested" when it
+    /// needs the other refund admin.
+    func startRefund(_ number: String, _ refund: ReturnRefund, token: String) async throws -> String {
+        struct Answer: Decodable { let status: String? }
+        return try await admin(adminRequest("api/shop/admin/orders/\(number)/refunds", token: token, method: "POST", body: refund), as: Answer.self).status ?? "sent"
+    }
+
     func approveRefund(_ id: String, token: String) async throws {
         struct Empty: Encodable {}
         struct Sent: Decodable { let status: String? }

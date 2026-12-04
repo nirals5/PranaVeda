@@ -61,7 +61,7 @@ struct AdminOrdersView: View {
                                 .font(Theme.body).foregroundStyle(Theme.stone700).padding(.top, 24)
                         }
                         ForEach(orders) { order in
-                            NavigationLink { AdminOrderView(admin: admin, number: order.number) } label: { OrderRow(order: order) }.buttonStyle(.plain)
+                            NavigationLink { AdminOrderView(admin: admin, auth: auth, number: order.number) } label: { OrderRow(order: order) }.buttonStyle(.plain)
                         }
                     } else if admin.loadFailed {
                         VStack(alignment: .leading, spacing: 12) {
@@ -134,6 +134,9 @@ private struct OrderRow: View {
             Text(order.shippingName ?? order.email).font(Theme.bodySmall).foregroundStyle(Theme.stone700)
             Text("\(order.itemCount) item\(order.itemCount == 1 ? "" : "s") · \(Money.format(order.totalCents))")
                 .font(Theme.caption).foregroundStyle(Theme.stone500)
+            if let flag = order.returnFlag {
+                Text(flag).labelFont().tracking(0.9).textCase(.uppercase).foregroundStyle(Color(hex: 0x7E4F41))
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
@@ -144,6 +147,7 @@ private struct OrderRow: View {
 /// One order: what was bought, where it goes, and what's been done.
 struct AdminOrderView: View {
     let admin: ShopAdminStore
+    let auth: AuthStore
     let number: String
     @State private var carrier: Carrier?
     @State private var tracking = ""
@@ -159,6 +163,7 @@ struct AdminOrderView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         summary(order)
                         items(order)
+                        if showsReturnRefund(order) { returnRefund(order) }
                         shipTo(order)
                         if order.canShip { markShipped(order) }
                         history(order)
@@ -177,6 +182,7 @@ struct AdminOrderView: View {
         .task(id: number) {
             recordingReturn = false
             await admin.open(number)
+            if admin.refunds == nil { await admin.loadRefunds() } // whether this admin can refund
         }
         .onDisappear { if admin.order?.number == number { admin.close() } }
     }
@@ -247,6 +253,7 @@ struct AdminOrderView: View {
                                     recordingReturn = false
                                     returned = [:]
                                     damaged = []
+                                    admin.offerReturnRefund() // KAN-63: the refund, in the same step
                                 }
                             }
                         }
@@ -256,8 +263,53 @@ struct AdminOrderView: View {
                             .font(Theme.bodySmall).foregroundStyle(Theme.stone500)
                     }
                 } else {
-                    Button("Return received…") { recordingReturn = true }.font(Theme.bodySmall)
+                    Button("Process return…") { recordingReturn = true }.font(Theme.bodySmall)
                 }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
+    }
+
+    // KAN-63: the refund for returned items. Over the direct limit it's a
+    // request for the other refund admin; other refunds stay on the website.
+    private func showsReturnRefund(_ order: AdminOrder) -> Bool {
+        admin.returnRefund != nil || admin.notice != nil || order.pendingForReturns > 0 || (admin.canRefund && order.owedForReturns > 0)
+    }
+
+    private func returnRefund(_ order: AdminOrder) -> some View {
+        let limits = admin.refunds?.limits ?? .standard
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Refund for returned items").sectionLabel().accessibilityAddTraits(.isHeader)
+            if let refund = admin.returnRefund {
+                let approval = refund.needsApproval(limits)
+                Text("Refund \(Money.format(refund.amountCents)) to \(order.email), for returned items: \(refund.note). Already refunded: \(Money.format(order.refundedCents)). Refunds can’t be undone.\(approval ? " Over \(Money.format(limits.directMaxCents)), so the other refund admin approves it before it’s sent." : "")")
+                    .font(Theme.bodySmall).foregroundStyle(Theme.ink)
+                if admin.needsSignIn {
+                    Text("For safety, refunds need a sign-in from the last \(limits.signInMinutes) minutes. Sign in again, then press the button again.")
+                        .font(Theme.bodySmall).foregroundStyle(Color(hex: 0x7E4F41))
+                    SignInAgain(auth: auth) { admin.signedInAgain() }
+                }
+                HStack(spacing: 16) {
+                    Button(approval ? "Request approval for \(Money.format(refund.amountCents))" : "Refund \(Money.format(refund.amountCents))") {
+                        Task { _ = await admin.sendReturnRefund() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(hex: 0x9A4A4A))
+                    .disabled(admin.busy)
+                    Button("Not now") { admin.cancelReturnRefund() }
+                        .font(Theme.bodySmall).foregroundStyle(Theme.stone500)
+                }
+            } else if admin.canRefund, order.owedForReturns > 0 {
+                Button("Refund \(Money.format(order.owedForReturns)) for returned items") { admin.offerReturnRefund() }
+                    .font(Theme.body.weight(.medium))
+            }
+            if order.pendingForReturns > 0 {
+                Text("A refund of \(Money.format(order.pendingForReturns)) for returned items is waiting for the other refund admin’s approval.")
+                    .font(Theme.bodySmall).foregroundStyle(Theme.stone700)
+            }
+            if let notice = admin.notice {
+                Text(notice).font(Theme.bodySmall).foregroundStyle(Theme.stone700)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

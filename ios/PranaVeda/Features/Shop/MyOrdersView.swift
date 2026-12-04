@@ -72,6 +72,9 @@ private struct OrderRow: View {
             if let refund = order.refundNote {
                 Text(refund).font(Theme.caption).foregroundStyle(Theme.terracotta)
             }
+            if let returned = order.returnNote {
+                Text(returned).font(Theme.caption).foregroundStyle(Theme.terracotta)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
