@@ -499,6 +499,15 @@ The iPhone app has the same shop as a Shop tab (`ios/PranaVeda/Features/Shop/`),
 - **After paying,** the confirmation stays at the top of the Shop tab until it's closed, and asks the server for the order each time the tab reappears. The phone's cart is emptied only the first time an order is confirmed, so anything added after paying stays in the cart.
 - **My orders** is on the You tab while signed in ("Shop orders"), from `GET /api/shop/orders`, worded as on the website. After paying, the confirmation links to it.
 
+#### The Android app's Shop tab (KAN-57)
+
+The Android app has the same shop as the iPhone app (`android/app/src/main/java/com/pranaveda/app/shop/`), using the same server. The tab appears between Library and You once `/api/shop` has products.
+
+- **Same rules.** Products, the cart's rules (10 of one item, 50 lines, price changes, sold-out and removed items) and My orders' wording are ports of the iPhone app's (`Shop.kt`, `ShopOrders.kt`). The cart is kept on the phone (`pranaveda_cart` in SharedPreferences) and, signed in, on the account (`GET`/`PUT /api/shop/cart`), merged once on first sign-in and emptied on sign-out.
+- **Checkout** sends only SKUs and quantities with `"client": "android"`, which the server treats like the iPhone's. Stripe's page opens in a **Custom Tab** (`androidx.browser`), where Google Pay works; physical goods are allowed outside Google Play Billing.
+- **Coming back.** Stripe returns to `GET /api/shop/app-return`, which hands over to `pranaveda://shop/order?session=…` or `pranaveda://shop/cart`. `MainActivity` is `singleTask`, so that link comes back to the open app and closes the Custom Tab. Closing the tab without the link asks `GET /api/shop/order` on return. The confirmation empties the cart once per order.
+- **My orders** is on the You tab while signed in ("Shop orders"), and the confirmation links to it.
+
 #### Admin orders in the iPhone app (KAN-62)
 
 The shop's admins can process orders from the iPhone app as well as the website's `/admin/orders`. Signed in, the You tab shows **Orders (admin)** when `GET /api/shop/admin/me` says the account is an admin (`SHOP_ADMIN_EMAILS`); everyone else never sees it, and the server refuses them anyway. It uses the same `/api/shop/admin/*` endpoints as the website, with the app's Bearer token (the endpoints' same-origin check only applies to browsers, which send an `Origin` header). No server changes.
