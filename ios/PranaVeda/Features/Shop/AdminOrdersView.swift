@@ -283,7 +283,7 @@ struct AdminOrderView: View {
             Text("Refund for returned items").sectionLabel().accessibilityAddTraits(.isHeader)
             if let refund = admin.returnRefund {
                 let approval = refund.needsApproval(limits)
-                Text("Refund \(Money.format(refund.amountCents)) to \(order.email), for returned items: \(refund.note). Already refunded: \(Money.format(order.refundedCents)). Refunds can’t be undone.\(approval ? " Over \(Money.format(limits.directMaxCents)), so the other refund admin approves it before it’s sent." : "")")
+                Text("Refund \(Money.format(refund.amountCents)) to \(order.email). \(refund.note). Already refunded: \(Money.format(order.refundedCents)). Refunds can’t be undone.\(approval ? " Over \(Money.format(limits.directMaxCents)), so the other refund admin approves it before it’s sent." : "")")
                     .font(Theme.bodySmall).foregroundStyle(Theme.ink)
                 if admin.needsSignIn {
                     Text("For safety, refunds need a sign-in from the last \(limits.signInMinutes) minutes. Sign in again, then press the button again.")
