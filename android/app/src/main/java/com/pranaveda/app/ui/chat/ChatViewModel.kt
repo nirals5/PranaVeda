@@ -84,12 +84,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             practice.adoptAccount(it)
             application.saved.adoptAccount(it)
             application.connections.adoptAccount(it)
+            application.shop.adoptAccount(it.id)
         }
         auth.onSignedOut = {
             handBackDevice()
             practice.handBackDevice()
             application.saved.handBackDevice()
             application.connections.handBackDevice()
+            application.shop.handBackDevice()
         }
     }
 

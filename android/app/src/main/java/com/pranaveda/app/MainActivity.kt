@@ -5,6 +5,7 @@ import com.pranaveda.app.practice.GuidedPracticeScreen
 import com.pranaveda.app.model.RecommendationResult
 import androidx.compose.runtime.mutableStateOf
 import android.net.Uri
+import androidx.browser.customtabs.CustomTabsIntent
 import android.content.Intent
 import androidx.compose.ui.unit.sp
 import com.pranaveda.app.ui.theme.cappedSp
@@ -61,6 +62,10 @@ import com.pranaveda.app.ui.theme.PranaVedaTheme
 
 private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 
+/** The tabs, by the number kept in `tab` (You stays 3, as widget links and saved state expect). */
+private const val TAB_YOU = 3
+private const val TAB_SHOP = 4
+
 class MainActivity : ComponentActivity() {
     /** A link waiting to be followed (pranaveda://talk, …/you, …/ritual/<id>, …/practice). */
     private var link by mutableStateOf<Uri?>(null)
@@ -68,14 +73,28 @@ class MainActivity : ComponentActivity() {
     /** The link is an old one, the app reopened from the list of recent apps. */
     private var linkFromHistory = false
 
+    /** Stripe's page is open in a Custom Tab (KAN-57): coming back without its link, ask whether it was paid. */
+    private var awaitingStripe = false
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         linkFromHistory = false
+        backFromStripe(intent.data)
         link = intent.data
     }
 
+    /** pranaveda://shop/... from Stripe's return page: straight to the confirmation or the cart. */
+    private fun backFromStripe(uri: Uri?) {
+        val where = uri?.toString()?.let(com.pranaveda.app.shop.ShopStore::returnFrom) ?: return
+        awaitingStripe = false
+        (application as PranaVedaApplication).shop.arrive(where)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (savedInstanceState == null) link = intent?.data
+        if (savedInstanceState == null) {
+            link = intent?.data
+            backFromStripe(intent?.data)
+        }
         linkFromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         // Light design always: dark status and navigation bar icons.
         enableEdgeToEdge(
@@ -106,7 +125,9 @@ class MainActivity : ComponentActivity() {
                             tab = 0
                             voiceRequestedAt = SystemClock.elapsedRealtime()
                         }
-                        "you" -> tab = 3
+                        "you" -> tab = TAB_YOU
+                        // Back from Stripe's page (already handled in backFromStripe).
+                        "shop" -> tab = TAB_SHOP
                         // A free-time reminder: the welcome shows the opening.
                         "amrita" -> {
                             if (!linkFromHistory) (application as PranaVedaApplication).usage.track(UsageEventName.NudgeOpened)
@@ -165,6 +186,28 @@ class MainActivity : ComponentActivity() {
                     app.usage.sendWhile(onScreen = false, app.appScope)
                 }
                 LifecycleEventEffect(Lifecycle.Event.ON_STOP) { heyAmrita.hold(HeyAmrita.Hold.Background, true) }
+                // The shop (KAN-57): its tab shows once something is for sale.
+                LaunchedEffect(Unit) { app.shop.load() }
+                // Checkout opens Stripe's own page in a Custom Tab, where Google Pay works.
+                LaunchedEffect(app.shop.stripePage) {
+                    val page = app.shop.stripePage ?: return@LaunchedEffect
+                    app.shop.stripePage = null
+                    awaitingStripe = true
+                    runCatching { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(this@MainActivity, Uri.parse(page)) }
+                        .onFailure { awaitingStripe = false }
+                }
+                // The tab closed without Stripe's link back: paid or not, from the server.
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                    if (awaitingStripe) {
+                        awaitingStripe = false
+                        app.appScope.launch {
+                            app.shop.stripeClosed()?.let {
+                                app.shop.arrive(it)
+                                tab = TAB_SHOP
+                            }
+                        }
+                    }
+                }
 
                 openedRitual?.let { RitualSheet(it) { openedRitual = null } }
                 practicing?.let { GuidedPracticeScreen(it) { practicing = null } }
@@ -174,6 +217,7 @@ class MainActivity : ComponentActivity() {
                 val askForLocalNetwork = rememberLauncherForActivityResult(RequestPermission()) { granted ->
                     if (granted) {
                         catalog.load()
+                        scope.launch { app.shop.load() }
                         scope.launch { auth.restore() }
                     }
                 }
@@ -201,12 +245,14 @@ class MainActivity : ComponentActivity() {
                                     unselectedIconColor = Pv.stone500,
                                     unselectedTextColor = Pv.stone500,
                                 )
-                                listOf(
-                                    R.drawable.ic_lotus to "Ask Amrita",
-                                    R.drawable.ic_vata to "Dosha",
-                                    R.drawable.ic_library to "Library",
-                                    R.drawable.ic_person to "You",
-                                ).forEachIndexed { index, (icon, label) ->
+                                listOfNotNull(
+                                    Triple(0, R.drawable.ic_lotus, "Ask Amrita"),
+                                    Triple(1, R.drawable.ic_vata, "Dosha"),
+                                    Triple(2, R.drawable.ic_library, "Library"),
+                                    // The shop (KAN-57), once something is for sale.
+                                    if (app.shop.isOpen) Triple(TAB_SHOP, R.drawable.ic_bag, "Shop") else null,
+                                    Triple(TAB_YOU, R.drawable.ic_person, "You"),
+                                ).forEach { (index, icon, label) ->
                                     NavigationBarItem(
                                         selected = tab == index,
                                         onClick = { tab = index },
@@ -230,6 +276,11 @@ class MainActivity : ComponentActivity() {
                                     chat.send(message)
                                 }
                                 2 -> LibraryScreen(catalog, chat.profileConditions)
+                                TAB_SHOP -> if (app.shop.isOpen) {
+                                    com.pranaveda.app.shop.ShopScreen(app.shop, auth.isSignedIn)
+                                } else {
+                                    AccountScreen(auth, chat, onBegin = { tab = 0 })
+                                }
                                 else -> AccountScreen(auth, chat, onBegin = { tab = 0 })
                             }
                         }
