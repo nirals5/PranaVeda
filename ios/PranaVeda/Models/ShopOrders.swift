@@ -28,6 +28,9 @@ struct MyOrderItem: Decodable, Hashable, Sendable {
 }
 
 struct MyOrder: Decodable, Hashable, Identifiable, Sendable {
+    /// What the buyer's own orders are called, as on the website (KAN-65).
+    static let screenTitle = "My orders"
+
     let number: String
     let createdAt: String
     let status: BuyerStatus

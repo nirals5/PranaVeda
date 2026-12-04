@@ -497,7 +497,7 @@ The iPhone app has the same shop as a Shop tab (`ios/PranaVeda/Features/Shop/`),
 - **Checkout** sends only SKUs and quantities, with `"client": "ios"`. The server prices them, as for the website, and opens Stripe's page in Safari inside the app (`SFSafariViewController`), where Apple Pay works. Physical goods may be paid outside in-app purchase (App Review Guideline 3.1.3(e)), so Apple takes no commission.
 - **Coming back to the app.** For an app checkout, Stripe returns the buyer to `GET /api/shop/app-return` (`?session=` after paying, `?cancel=1` after cancelling). That page hands over to `pranaveda://shop/order?session=…` or `pranaveda://shop/cart`, with a link to tap, because Safari won't open the app on its own. When the buyer closes Stripe's page with ✕ instead, the app asks `GET /api/shop/order` itself: paid shows the confirmation, otherwise the cart. The checkout response also returns the Stripe session `id` for this.
 - **After paying,** the confirmation stays at the top of the Shop tab until it's closed, and asks the server for the order each time the tab reappears. The phone's cart is emptied only the first time an order is confirmed, so anything added after paying stays in the cart.
-- **My orders** is on the You tab while signed in ("Shop orders"), from `GET /api/shop/orders`, worded as on the website. After paying, the confirmation links to it.
+- **My orders** is on the You tab while signed in (KAN-65: named as on the website), from `GET /api/shop/orders`, worded as on the website. After paying, the confirmation links to it.
 
 #### The Android app's Shop tab (KAN-57)
 
@@ -506,7 +506,7 @@ The Android app has the same shop as the iPhone app (`android/app/src/main/java/
 - **Same rules.** Products, the cart's rules (10 of one item, 50 lines, price changes, sold-out and removed items) and My orders' wording are ports of the iPhone app's (`Shop.kt`, `ShopOrders.kt`). The cart is kept on the phone (`pranaveda_cart` in SharedPreferences) and, signed in, on the account (`GET`/`PUT /api/shop/cart`), merged once on first sign-in and emptied on sign-out.
 - **Checkout** sends only SKUs and quantities with `"client": "android"`, which the server treats like the iPhone's. Stripe's page opens in a **Custom Tab** (`androidx.browser`), where Google Pay works; physical goods are allowed outside Google Play Billing.
 - **Coming back.** Stripe returns to `GET /api/shop/app-return`, which hands over to `pranaveda://shop/order?session=…` or `pranaveda://shop/cart`. `MainActivity` is `singleTask`, so that link comes back to the open app and closes the Custom Tab, and only `pranaveda://shop` is `BROWSABLE` (Chrome follows a web page's link into an app only then), so web pages can't open the app's other links. Closing the tab without the link asks `GET /api/shop/order` on return. The confirmation empties the cart once per order.
-- **My orders** is on the You tab while signed in ("Shop orders"), and the confirmation links to it.
+- **My orders** is on the You tab while signed in (KAN-65: named as on the website), and the confirmation links to it.
 
 #### Admin orders in the iPhone app (KAN-62)
 

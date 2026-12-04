@@ -376,7 +376,7 @@ fun MyOrdersScreen(shop: ShopStore, onBack: () -> Unit) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text("Shop orders", style = Pv.heading, color = Pv.ink) },
+                title = { Text(MY_ORDERS_TITLE, style = Pv.heading, color = Pv.ink) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = "Back", tint = Pv.ink) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             )
@@ -433,14 +433,14 @@ private fun OrderRow(order: MyOrder) {
 
 /** The row on the You tab that opens My orders. */
 @Composable
-fun ShopOrdersRow(onClick: () -> Unit) {
+fun MyOrdersRow(onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().cardSurface().clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(painterResource(R.drawable.ic_bag), contentDescription = null, tint = Pv.ink)
-        Text("Shop orders", style = Pv.body, color = Pv.ink, modifier = Modifier.weight(1f))
+        Text(MY_ORDERS_TITLE, style = Pv.body, color = Pv.ink, modifier = Modifier.weight(1f))
         Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = Pv.stone500)
     }
 }
