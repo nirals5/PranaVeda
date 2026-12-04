@@ -16,7 +16,8 @@
     "practice:import": "tsx db/practice/import.ts",
     "shop:import": "tsx db/shop/import.ts",
     "shop:seed": "tsx db/shop/seed-from-skido2.ts",
-    "usage:summary": "tsx db/usage/summary.ts"
+    "usage:summary": "tsx db/usage/summary.ts",
+    "android:beta": "tsx scripts/android-beta.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.104.2",
