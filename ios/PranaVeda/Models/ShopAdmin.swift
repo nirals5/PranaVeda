@@ -72,7 +72,8 @@ struct AdminOrderEvent: Decodable, Hashable, Sendable {
         case "refund_sent", "refund_requested":
             guard let amount = number("amountCents") else { return "" }
             let approved = text("approvedBy").map { "; approved by \($0)" } ?? ""
-            return " (\(Money.format(amount)), \(text("reason") ?? ""): \(text("note") ?? "")\(approved))"
+            let reason = text("reason") ?? ""
+            return " (\(Money.format(amount)), \(reason): \(RefundNote.text(reason: reason, note: text("note") ?? ""))\(approved))"
         case "refunded", "partly_refunded":
             return number("amountCents").map { " (\(Money.format($0)))" } ?? ""
         case "disputed":
@@ -149,7 +150,7 @@ struct AdminOrder: Decodable, Hashable, Sendable {
     var pendingForReturns: Int { returnPendingCents ?? 0 }
     /// The note on a refund for returned items, as the website writes it.
     var returnedNote: String {
-        "Returned: " + items.filter { $0.returnedQuantity > 0 }.map { "\($0.label) × \($0.returnedQuantity)" }.joined(separator: ", ")
+        items.filter { $0.returnedQuantity > 0 }.map { "\($0.label) × \($0.returnedQuantity)" }.joined(separator: ", ")
     }
 
     var addressLines: [String] {
@@ -257,6 +258,18 @@ struct RefundLimits: Decodable, Hashable, Sendable {
     static let standard = RefundLimits(directMaxCents: 7500, maxCents: 15000, dailyCents: 30000, orderAgeDays: 90, requestDays: 7, signInMinutes: 15)
 }
 
+/// How a refund's reason and note read, as on the website (KAN-64). A
+/// returned-items refund's note is just the items; notes written before then
+/// started "Returned: ", which the reason already says.
+enum RefundNote {
+    static let reasons = ["returned": "Returned items", "damaged": "Damaged or wrong item", "cancelled": "Cancelled order", "goodwill": "Goodwill"]
+
+    static func text(reason: String, note: String) -> String {
+        guard reason == "returned", note.lowercased().hasPrefix("returned:") else { return note }
+        return String(note.dropFirst("returned:".count)).trimmingCharacters(in: .whitespaces)
+    }
+}
+
 /// A refund waiting for the other refund admin.
 struct PendingRefund: Decodable, Hashable, Identifiable, Sendable {
     let id: String
@@ -266,6 +279,8 @@ struct PendingRefund: Decodable, Hashable, Identifiable, Sendable {
     let note: String
     let requestedBy: String
     let createdAt: String
+
+    var line: String { "\(RefundNote.reasons[reason] ?? reason): \(RefundNote.text(reason: reason, note: note))" }
 }
 
 /// A refund made in the last 7 days, here or in Stripe's dashboard.
