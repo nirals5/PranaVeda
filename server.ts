@@ -23,9 +23,9 @@ app.use(pushApp);
 app.use(usageApp);
 
 async function startServer() {
-  // The privacy policy and support page are plain pages in public/ (as on
-  // Vercel, vercel.json).
-  for (const page of ['privacy', 'support']) {
+  // The privacy policy, the support page and the shop's policies (KAN-55) are
+  // plain pages in public/ (as on Vercel, vercel.json).
+  for (const page of ['privacy', 'support', 'terms-of-sale', 'shipping-returns']) {
     app.get(`/${page}`, (_req, res) => {
       res.sendFile(path.join(process.cwd(), process.env.NODE_ENV === 'production' ? 'dist' : 'public', `${page}.html`));
     });

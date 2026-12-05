@@ -100,6 +100,15 @@ describe('the Stripe session', () => {
     expect(params(undefined, { email: 'a@example.com' }).customer_email).toBe('a@example.com');
     expect(params().customer_email).toBeUndefined();
   });
+  it('links to the terms of sale and shipping & returns by the Pay button (KAN-55)', () => {
+    // Stripe's types allow '' for "no submit text".
+    const submitText = (p: ReturnType<typeof params>) => (p.custom_text?.submit || undefined)?.message ?? '';
+    const message = submitText(params());
+    expect(message).toContain('[Terms of sale](https://pranaveda.app/terms-of-sale)');
+    expect(message).toContain('[Shipping & returns](https://pranaveda.app/shipping-returns)');
+    // On the site the buyer came from, so a preview links to its own pages.
+    expect(submitText(params(undefined, { origin: 'http://localhost:3000' }))).toContain('http://localhost:3000/terms-of-sale');
+  });
 });
 
 describe('an order from a paid session', () => {

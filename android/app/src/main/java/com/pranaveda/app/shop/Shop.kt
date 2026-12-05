@@ -1,5 +1,6 @@
 package com.pranaveda.app.shop
 
+import com.pranaveda.app.BuildConfig
 import com.pranaveda.app.model.PvJson
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -63,6 +64,12 @@ data class ShopCategory(val id: String, val name: String)
 data class ShopCatalog(val categories: List<ShopCategory> = emptyList(), val products: List<ShopProduct> = emptyList()) {
     /** The tab shows once something is for sale; until then the app looks as it did (the store goes live with KAN-41). */
     val isOpen: Boolean get() = products.isNotEmpty()
+}
+
+/** The shop's policies (KAN-55): plain pages on the website, like the privacy policy. */
+object ShopPolicies {
+    const val TERMS_OF_SALE = "${BuildConfig.PV_API_BASE_URL}/terms-of-sale"
+    const val SHIPPING_RETURNS = "${BuildConfig.PV_API_BASE_URL}/shipping-returns"
 }
 
 object Money {

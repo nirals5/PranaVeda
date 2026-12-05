@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Where the PranaVeda Shop ships, what it costs, how long it takes, and how returns and refunds work." />
+  <title>Shipping &amp; returns · PranaVeda</title>
+  <!-- A plain page like /privacy (KAN-55). The shipping prices and times must
+       match SHIPPING in api/_lib/shopCheckout.ts; tests/shopPolicies.test.ts
+       checks them. -->
+  <style>
+    :root { --ink: #2D3436; --muted: #5f6b6d; --purple: #8A79A5; --line: #e7e1ec; --bg: #faf8fb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 46rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
+    h1, h2 { font-family: Georgia, "Times New Roman", serif; font-weight: 500; line-height: 1.2; }
+    h1 { font-size: 2.4rem; margin: 0 0 .25rem; }
+    h2 { font-size: 1.45rem; margin: 2.5rem 0 .5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
+    p, li { margin: .5rem 0; }
+    ul, ol { padding-left: 1.25rem; }
+    a { color: #6b5a87; }
+    a:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
+    .meta { color: var(--muted); margin: 0 0 1.5rem; }
+    table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+    th, td { text-align: left; vertical-align: top; padding: .5rem .5rem .5rem 0; border-bottom: 1px solid var(--line); }
+    th { font-weight: 600; }
+    .home { display: inline-block; margin-bottom: 2rem; text-decoration: none; font-weight: 600; letter-spacing: .02em; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="home" href="/">PranaVeda</a>
+  <h1>Shipping &amp; returns</h1>
+  <p class="meta">Effective 4 December 2026</p>
+
+  <p>This page covers orders from the PranaVeda Shop. Our <a href="/terms-of-sale">Terms of sale</a> cover the rest.</p>
+
+  <h2>Where we ship</h2>
+  <p>We ship to addresses in the 50 United States and Washington, DC. We can't ship to US territories or to military (APO/FPO) addresses yet.</p>
+
+  <h2>Shipping prices and times</h2>
+  <table>
+    <tr><th>Speed</th><th>Price</th><th>Delivery, once shipped</th></tr>
+    <tr><td>Standard</td><td>$8, <strong>free on orders of $75 or more</strong></td><td>3 to 7 business days</td></tr>
+    <tr><td>Express</td><td>$20</td><td>1 to 3 business days</td></tr>
+  </table>
+  <p>Free Standard shipping applies when the items in your order add up to $75 or more, before shipping and any tax. You choose the speed on the checkout page, which shows the delivery estimate before you pay.</p>
+  <p>Orders leave us within 2 business days of being placed. Orders placed on weekends or US holidays count from the next business day. Delivery times are the carrier's estimates and aren't guaranteed.</p>
+
+  <h2>Tracking</h2>
+  <p>Stripe emails your receipt when you pay. Once your order ships, its carrier and tracking number appear under <strong>You → My orders</strong> if you were signed in to PranaVeda when you ordered. If you ordered without signing in, write to us with your order number and we'll send you the tracking number.</p>
+
+  <h2>Damaged, wrong, lost or missing items</h2>
+  <p>If something arrives damaged or isn't what you ordered, write to us within 14 days of delivery at <a href="mailto:info@pranaveda.app">info@pranaveda.app</a> with your order number (it starts with PV-) and a photo. We'll send a replacement or refund you in full, including shipping, and you won't need to send the item back.</p>
+  <p>If your order is lost on its way to you, we'll replace it or refund you in full. If tracking shows it as delivered but you can't find it, check with neighbours and your local post office first, then write to us and we'll help.</p>
+
+  <h2>Returns</h2>
+  <p>You can return unused items in their original condition and packaging within 30 days of delivery. Items that have been used, such as a yoga mat that has been practised on, can't be returned, unless they arrived damaged or weren't what you ordered.</p>
+  <ol>
+    <li>Write to <a href="mailto:info@pranaveda.app">info@pranaveda.app</a> with your order number and what you're returning.</li>
+    <li>We'll reply with the return address and how to send it.</li>
+    <li>Return postage is paid by you. We suggest a tracked service, since we can't refund a return that doesn't reach us.</li>
+  </ol>
+
+  <h2>Refunds</h2>
+  <p>Once your return reaches us and we've checked it, we refund the item price to the payment method you used within 5 business days. Your bank may take a few more days to show it. The original shipping cost isn't refunded, unless the item arrived damaged or wasn't what you ordered.</p>
+
+  <h2>Cancelling an order</h2>
+  <p>To cancel, write to us as soon as you can. If your order hasn't shipped yet, we'll cancel it and refund you in full. Once it has shipped, you can return it as above.</p>
+
+  <h2>Questions</h2>
+  <p><a href="mailto:info@pranaveda.app">info@pranaveda.app</a>. Please include your order number.</p>
+</main>
+</body>
+</html>

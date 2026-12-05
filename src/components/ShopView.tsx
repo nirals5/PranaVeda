@@ -147,6 +147,22 @@ function ProductCard({ product, open, onToggle, onAddToCart }: CardProps) {
   );
 }
 
+// The shop's policies (KAN-55): plain pages, like /privacy.
+function PolicyLinks() {
+  const link = 'underline underline-offset-2 hover:text-[#71608E]';
+  return (
+    <p className="text-[12px] font-sans text-stone-500">
+      <a href="/terms-of-sale" className={link}>
+        Terms of sale
+      </a>
+      <span aria-hidden="true"> · </span>
+      <a href="/shipping-returns" className={link}>
+        Shipping &amp; returns
+      </a>
+    </p>
+  );
+}
+
 // The cart (KAN-49), opened in place at the top of the Shop tab. Prices and
 // stock are checked against what the shop sells now. Checkout is KAN-50.
 interface CartPanelProps {
@@ -234,6 +250,7 @@ function CartPanel({ cart, shop, onQuantity, onRemove, onCheckout, busy, problem
         </p>
       )}
       {check.lines.length > 0 && <p className="text-[12px] font-sans text-stone-500">Payment is on Stripe's secure page. Shipping is added there.</p>}
+      <PolicyLinks />
     </section>
   );
 }
@@ -480,6 +497,12 @@ export default function ShopView({ cart, onAddToCart, orderSession, startWithCar
           {products.map((p) => (
             <ProductCard key={p.id} product={p} open={openId === p.id} onToggle={() => setOpenId(openId === p.id ? null : p.id)} onAddToCart={add} />
           ))}
+        </div>
+      )}
+
+      {!failed && shop && (
+        <div className="flex justify-center pt-2">
+          <PolicyLinks />
         </div>
       )}
     </div>

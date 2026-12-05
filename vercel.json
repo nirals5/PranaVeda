@@ -34,6 +34,8 @@
     { "source": "/api/:path*", "destination": "/api/index" },
     { "source": "/privacy", "destination": "/privacy.html" },
     { "source": "/support", "destination": "/support.html" },
+    { "source": "/terms-of-sale", "destination": "/terms-of-sale.html" },
+    { "source": "/shipping-returns", "destination": "/shipping-returns.html" },
     { "source": "/:path*", "destination": "/index.html" }
   ]
 }

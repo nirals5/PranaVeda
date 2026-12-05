@@ -93,6 +93,12 @@ struct CartCheck: Hashable, Sendable {
     let canCheckout: Bool
 }
 
+/// The shop's policies (KAN-55): plain pages on the website, like the privacy policy.
+enum ShopPolicies {
+    static var termsOfSale: URL { AppConfig.apiBaseURL.appending(path: "terms-of-sale") }
+    static var shippingReturns: URL { AppConfig.apiBaseURL.appending(path: "shipping-returns") }
+}
+
 enum Cart {
     static let maxQuantity = 10
     static let maxLines = 50

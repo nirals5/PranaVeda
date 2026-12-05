@@ -168,6 +168,13 @@ export function checkoutSessionParams(
         delivery_estimate: { minimum: { unit: 'business_day', value: o.days[0] }, maximum: { unit: 'business_day', value: o.days[1] } },
       },
     })),
+    // KAN-55: the shop's policies, by the Pay button, on the site the buyer
+    // came from (Stripe renders the links).
+    custom_text: {
+      submit: {
+        message: `By paying, you agree to our [Terms of sale](${opts.origin}/terms-of-sale) and [Shipping & returns](${opts.origin}/shipping-returns).`,
+      },
+    },
     client_reference_id: opts.checkoutId,
     metadata: { checkout: opts.checkoutId },
     expires_at: Math.floor(opts.expiresAt.getTime() / 1000),
