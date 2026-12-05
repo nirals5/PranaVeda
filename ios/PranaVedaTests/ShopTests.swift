@@ -139,3 +139,11 @@ struct CartTests {
         #expect(!Cart.check([], shop: shop).canCheckout)
     }
 }
+
+// KAN-55: the shop's policies, on the same site as the privacy policy.
+struct ShopPolicyTests {
+    @Test func linksToTheTermsOfSaleAndShippingAndReturns() {
+        #expect(ShopPolicies.termsOfSale == AppConfig.apiBaseURL.appending(path: "terms-of-sale"))
+        #expect(ShopPolicies.shippingReturns == AppConfig.apiBaseURL.appending(path: "shipping-returns"))
+    }
+}

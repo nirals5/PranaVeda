@@ -55,7 +55,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import coil3.compose.SubcomposeAsyncImage
 import com.pranaveda.app.R
@@ -165,6 +171,7 @@ private fun ProductGrid(shop: ShopStore, signedIn: Boolean, onOpen: (ShopProduct
                     item(span = { GridItemSpan(maxLineSpan) }) { OrderConfirmationCard(shop, session, signedIn, onOrders) }
                 }
                 items(catalog.products, key = { it.id }) { product -> ProductTile(product) { onOpen(product) } }
+                item(span = { GridItemSpan(maxLineSpan) }) { ShopPolicyLinks(Modifier.fillMaxWidth()) }
             }
         }
         shop.loadError != null -> Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -273,6 +280,7 @@ private fun CartScreen(shop: ShopStore) {
     ) {
         if (shop.cart.isEmpty()) {
             Text("Your cart is empty.", style = Pv.body, color = Pv.stone700)
+            ShopPolicyLinks()
             return@Column
         }
         changed.forEach { line ->
@@ -300,7 +308,25 @@ private fun CartScreen(shop: ShopStore) {
                 if (!it.canCheckout) Text("Remove what’s sold out or no longer sold to check out.", style = Pv.caption, color = Pv.stone500)
             }
         }
+        ShopPolicyLinks()
     }
+}
+
+/** Terms of sale · Shipping & returns (KAN-55), opened in the browser. */
+@Composable
+private fun ShopPolicyLinks(modifier: Modifier = Modifier) {
+    val style = TextLinkStyles(SpanStyle(color = Pv.lavenderDeep, textDecoration = TextDecoration.Underline))
+    Text(
+        buildAnnotatedString {
+            withLink(LinkAnnotation.Url(ShopPolicies.TERMS_OF_SALE, style)) { append("Terms of sale") }
+            append("  ·  ")
+            withLink(LinkAnnotation.Url(ShopPolicies.SHIPPING_RETURNS, style)) { append("Shipping & returns") }
+        },
+        style = Pv.caption,
+        color = Pv.stone500,
+        textAlign = TextAlign.Center,
+        modifier = modifier,
+    )
 }
 
 @Composable

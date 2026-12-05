@@ -9,6 +9,7 @@ import com.pranaveda.app.shop.Money
 import com.pranaveda.app.shop.MY_ORDERS_TITLE
 import com.pranaveda.app.shop.MyOrder
 import com.pranaveda.app.shop.ShopCatalog
+import com.pranaveda.app.shop.ShopPolicies
 import com.pranaveda.app.shop.ShopVariant
 import com.pranaveda.app.shop.StockState
 import kotlinx.serialization.builtins.ListSerializer
@@ -199,5 +200,13 @@ class MyOrdersTest {
 
     @Test fun showsTheDayItWasPlaced() {
         assertEquals("Dec 2, 2026", orders[0].placedOn(Locale.US, ZoneId.of("America/Los_Angeles")))
+    }
+}
+
+class ShopPolicyTest {
+    // KAN-55: the shop's policies, on the same site as the privacy policy.
+    @Test fun linksToTheTermsOfSaleAndShippingAndReturns() {
+        assertEquals("${BuildConfig.PV_API_BASE_URL}/terms-of-sale", ShopPolicies.TERMS_OF_SALE)
+        assertEquals("${BuildConfig.PV_API_BASE_URL}/shipping-returns", ShopPolicies.SHIPPING_RETURNS)
     }
 }

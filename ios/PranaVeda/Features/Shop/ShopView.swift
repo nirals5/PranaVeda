@@ -23,6 +23,7 @@ struct ShopView: View {
                                     NavigationLink(value: product) { ProductTile(product: product) }.buttonStyle(.plain)
                                 }
                             }
+                            ShopPolicyLinks().frame(maxWidth: .infinity)
                         }
                         .padding(16)
                     }
@@ -223,11 +224,16 @@ struct CartView: View {
                         .disabled(!check.canCheckout || shop.startingCheckout)
                         Text("Payment is on Stripe’s secure page, where Apple Pay works too.")
                             .font(Theme.caption).foregroundStyle(Theme.stone500)
+                        ShopPolicyLinks()
                     }
                     .padding(16)
                 }
             } else {
-                Text("Your cart is empty.").font(Theme.body).foregroundStyle(Theme.stone700).padding(32)
+                VStack(spacing: 16) {
+                    Text("Your cart is empty.").font(Theme.body).foregroundStyle(Theme.stone700)
+                    ShopPolicyLinks()
+                }
+                .padding(32)
             }
         }
         .navigationTitle("Cart")
@@ -241,6 +247,20 @@ struct CartView: View {
         }) { page in
             SafariView(url: page.url).ignoresSafeArea()
         }
+    }
+}
+
+/// Terms of sale · Shipping & returns (KAN-55), opened in the browser.
+private struct ShopPolicyLinks: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Link("Terms of sale", destination: ShopPolicies.termsOfSale)
+            Text("·").accessibilityHidden(true)
+            Link("Shipping & returns", destination: ShopPolicies.shippingReturns)
+        }
+        .font(Theme.caption)
+        .foregroundStyle(Theme.stone500)
+        .tint(Theme.lavenderDeep)
     }
 }
 

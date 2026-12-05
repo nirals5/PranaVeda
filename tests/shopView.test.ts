@@ -199,6 +199,12 @@ describe('Shop tab', () => {
     expect(screen.queryAllByTestId('shop-placeholder')).toHaveLength(0);
   });
 
+  it('links to the terms of sale and shipping & returns (KAN-55)', async () => {
+    await show();
+    expect(screen.getByRole('link', { name: 'Terms of sale' }).getAttribute('href')).toBe('/terms-of-sale');
+    expect(screen.getByRole('link', { name: 'Shipping & returns' }).getAttribute('href')).toBe('/shipping-returns');
+  });
+
   describe('with the cart (KAN-49)', () => {
     const guest = { status: 'guest', user: null } as never;
     function WithCart() {
@@ -218,6 +224,14 @@ describe('Shop tab', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Add to cart' }));
       expect(cartButton().textContent).toContain('1');
       expect(screen.getByRole('status').textContent).toMatch(/added/i);
+    });
+
+    it('links to the terms of sale and shipping & returns from the cart (KAN-55)', async () => {
+      await showWithCart();
+      fireEvent.click(cartButton());
+      const cart = screen.getByRole('region', { name: 'Your cart' });
+      expect(within(cart).getByRole('link', { name: 'Terms of sale' }).getAttribute('href')).toBe('/terms-of-sale');
+      expect(within(cart).getByRole('link', { name: 'Shipping & returns' }).getAttribute('href')).toBe('/shipping-returns');
     });
 
     it('opens the cart in place, with quantities, remove and the subtotal', async () => {
