@@ -469,7 +469,7 @@ Until at least one product is live, the Shop tab keeps showing the embedded SkiD
 
 #### Policies: terms of sale, shipping & returns (KAN-55)
 
-`/terms-of-sale` and `/shipping-returns` are plain pages in `public/`, served like `/privacy` (a rewrite in `vercel.json`, and the page list in `server.ts`). `/privacy` has a "When you buy from the Shop" section, and Stripe, Cloudflare and the carrier in its providers table.
+`/terms-of-sale` and `/shipping-returns` are plain pages in `public/`, served like `/privacy` (a rewrite in `vercel.json`, and the page list in `server.ts`). `/privacy` has a "When you buy from the Shop" section, and Stripe, Cloudflare and the carrier in its providers table. Its introduction names PranaVeda's makers, Niral Shah & Hetan Shah.
 
 - **Links:** the web Shop tab and cart, the iPhone and Android Shop screens and carts, and Stripe's checkout page (`custom_text` by the Pay button, linking to the site the buyer came from).
 - **The shipping prices and times** on `/shipping-returns` must match `SHIPPING` in `api/_lib/shopCheckout.ts`. `tests/shopPolicies.test.ts` fails if they drift apart, and if any page still has a "Decide" placeholder.

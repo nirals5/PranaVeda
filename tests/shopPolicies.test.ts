@@ -54,6 +54,12 @@ describe('the shop policy pages', () => {
   });
 });
 
+describe('the privacy policy says who makes PranaVeda', () => {
+  it('names Niral Shah and Hetan Shah', () => {
+    expect(words('privacy')).toContain('It is made by Niral Shah & Hetan Shah.');
+  });
+});
+
 describe('the privacy policy covers shop orders', () => {
   const text = words('privacy');
 
