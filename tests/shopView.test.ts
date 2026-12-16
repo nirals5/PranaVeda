@@ -360,3 +360,107 @@ describe('Shop tab', () => {
     expect(link.getAttribute('target')).toBe('_blank');
   });
 });
+
+// KAN-68: Christmas reservations. With mode 'reserve' the website shows the
+// products with Reserve in place of Add to cart, and nothing about payment.
+describe('Shop tab in reserve mode', () => {
+  const reserveShop = (open = true) => ({ ...shop(), mode: 'reserve', reserveUntil: '2026-12-20', reservationsOpen: open });
+  const guest = { status: 'guest', user: null } as never;
+  let posts: Record<string, unknown>[];
+  let answer: () => Response;
+
+  beforeEach(() => {
+    posts = [];
+    answer = () => new Response(JSON.stringify({ reservation: { number: 'R-1001', productName: 'Om T-shirt', option: 'M', quantity: 2, priceCents: 2500, totalCents: 5000 } }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        if (url === '/api/shop/reserve') {
+          posts.push(JSON.parse(String(init?.body)));
+          return Promise.resolve(answer());
+        }
+        return Promise.resolve(new Response(JSON.stringify(reserveShop())));
+      })
+    );
+  });
+
+  function WithCart() {
+    return createElement(ShopView, { cart: useCart(guest) });
+  }
+  const showReserve = async () => {
+    localStorage.clear();
+    render(createElement(WithCart));
+    await screen.findByText('Leo – Block Style Yoga Bag');
+  };
+  const fill = (form: HTMLElement) => {
+    fireEvent.change(within(form).getByLabelText(/Your name/), { target: { value: 'Asha Patel' } });
+    fireEvent.change(within(form).getByLabelText(/Email/), { target: { value: 'asha@example.com' } });
+  };
+
+  it('asks for the website’s view of the shop', async () => {
+    await showReserve();
+    expect((fetch as unknown as { mock: { calls: string[][] } }).mock.calls[0][0]).toBe('/api/shop?view=web');
+  });
+
+  it('shows no cart, checkout or payment policies, and says when reservations close', async () => {
+    await showReserve();
+    expect(screen.queryByRole('button', { name: /^Cart/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Terms of sale' })).toBeNull();
+    expect(screen.getByText(/Reserve until Sunday, December 20/)).toBeTruthy();
+    fireEvent.click(card('Leo'));
+    expect(screen.queryByRole('button', { name: 'Add to cart' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reserve' })).toBeTruthy();
+  });
+
+  it('opens the form in place, waiting on the intent box, with the item and total in the wording', async () => {
+    await showReserve();
+    fireEvent.click(card('Om T-shirt'));
+    fireEvent.click(screen.getByRole('button', { name: 'M' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reserve' }));
+    const form = screen.getByRole('form', { name: /Reserve Om T-shirt/ });
+    fireEvent.click(within(form).getByRole('button', { name: 'One more' }));
+    fill(form);
+    expect(form.textContent).toMatch(/you intend to buy Om T-shirt \(M\) × 2 at \$50/);
+    expect(form.textContent).toMatch(/You won’t be charged now/);
+    const submit = within(form).getByRole('button', { name: 'Reserve to buy' }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(within(form).getByRole('checkbox', { name: /I intend to buy/ }));
+    expect(submit.disabled).toBe(false);
+  });
+
+  it('sends the reservation and shows its number', async () => {
+    await showReserve();
+    fireEvent.click(card('Om T-shirt'));
+    fireEvent.click(screen.getByRole('button', { name: 'M' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reserve' }));
+    const form = screen.getByRole('form', { name: /Reserve Om T-shirt/ });
+    fireEvent.click(within(form).getByRole('button', { name: 'One more' }));
+    fill(form);
+    fireEvent.change(within(form).getByLabelText(/Gift note/), { target: { value: 'For Mum' } });
+    fireEvent.click(within(form).getByRole('checkbox', { name: /I intend to buy/ }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Reserve to buy' }));
+    expect(await screen.findByText(/Reservation R-1001/)).toBeTruthy();
+    expect(screen.getByText(/Om T-shirt \(M\) × 2, \$50/)).toBeTruthy();
+    expect(posts).toEqual([{ sku: 'PV-3', quantity: 2, name: 'Asha Patel', email: 'asha@example.com', note: 'For Mum', intent: true, website: '' }]);
+  });
+
+  it('says so when the item just sold out', async () => {
+    answer = () => new Response(JSON.stringify({ error: 'sold_out' }), { status: 409 });
+    await showReserve();
+    fireEvent.click(card('Leo'));
+    fireEvent.click(screen.getByRole('button', { name: 'Reserve' }));
+    const form = screen.getByRole('form', { name: /Reserve Leo/ });
+    fill(form);
+    fireEvent.click(within(form).getByRole('checkbox', { name: /I intend to buy/ }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Reserve to buy' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/just been reserved by someone else/);
+  });
+
+  it('turns Reserve off after the last day', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(reserveShop(false))))));
+    await showReserve();
+    expect(screen.getByText(/Reservations for Christmas have closed/)).toBeTruthy();
+    fireEvent.click(card('Leo'));
+    expect((screen.getByRole('button', { name: 'Reserve' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

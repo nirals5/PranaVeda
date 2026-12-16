@@ -95,6 +95,22 @@ describe('My orders', () => {
     expect(onOpenShop).toHaveBeenCalled();
   });
 
+  // KAN-68: while the shop takes Christmas reservations there's nothing to
+  // buy, so a buyer without orders isn't shown an empty panel.
+  it('hides itself in reserve mode when there are no orders', async () => {
+    orders = [];
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ orders, mode: 'reserve' }))));
+    const { container } = show();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(container.textContent).toBe('');
+  });
+
+  it('still lists past orders in reserve mode', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ orders, mode: 'reserve' }))));
+    show();
+    expect(await screen.findByRole('listitem', { name: /PV-1021/ })).toBeTruthy();
+  });
+
   it('shows nothing to a guest, and doesn’t ask', async () => {
     const { container } = show({ auth: { status: 'guest', user: null } });
     await new Promise((r) => setTimeout(r, 20));

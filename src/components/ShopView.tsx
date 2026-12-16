@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ExternalLink, Minus, Plus, ShoppingBag, X } from 'lucide-react';
-import type { PublicProduct, PublicShop, PublicVariant } from '../../api/_lib/shop';
+import type { PublicProduct, PublicShop, PublicVariant, WebShop } from '../../api/_lib/shop';
 import type { CartApi } from '../hooks/useCart';
 import { cartCount, checkCart, MAX_QUANTITY } from '../lib/cart';
 
@@ -48,19 +48,140 @@ function StockNote({ stock }: { stock: PublicProduct['stock'] }) {
   return null;
 }
 
+// KAN-68: Christmas reservations. Reserve opens this form in place of the
+// button: a stated intent to buy at the shown price, paid and delivered by
+// arrangement over email. The server prices it; only the SKU is sent.
+const MAX_RESERVE = 10;
+const reserveProblem: Record<string, string> = {
+  sold_out: 'Sorry, that has just been reserved by someone else. Try a smaller quantity or another option.',
+  unknown: 'Sorry, that item is no longer in the shop.',
+  reservations_closed: 'Sorry, reservations have closed.',
+  invalid_reservation: 'Please check your name and email address.',
+  rate_limited: 'Too many tries just now. Please wait a minute and try again.',
+};
+
+function ReserveForm({ product, variant, onReserved }: { product: PublicProduct; variant: PublicVariant; onReserved: (r: Reserved) => void }) {
+  const [quantity, setQuantity] = useState(1);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [note, setNote] = useState('');
+  const [intent, setIntent] = useState(false);
+  const [website, setWebsite] = useState(''); // never shown; only bots fill it
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const item = `${product.name}${variant.option ? ` (${variant.option})` : ''} × ${quantity}`;
+  const ready = intent && name.trim() !== '' && email.trim() !== '' && !busy;
+  const field = 'w-full py-2 px-3 rounded-xl border border-stone-200 bg-white/80 text-[14px] font-sans text-[#2D3436] focus:outline-2 focus:outline-[#8A79A5]';
+  const label = 'block text-xs text-stone-500 uppercase font-mono tracking-wider font-bold mb-1';
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ready) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const res = await fetch('/api/shop/reserve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sku: variant.sku, quantity, name: name.trim(), email: email.trim(), note: note.trim(), intent, website }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { reservation?: Reserved; error?: string };
+      if (res.ok && body.reservation) return onReserved({ ...body.reservation, email: email.trim() });
+      setProblem(reserveProblem[body.error ?? ''] ?? 'Your reservation couldn’t be sent just now. Please try again in a moment.');
+    } catch {
+      setProblem('Your reservation couldn’t be sent just now. Please try again in a moment.');
+    }
+    setBusy(false);
+  };
+
+  return (
+    <form onSubmit={send} aria-label={`Reserve ${product.name}`} className="max-w-xl space-y-4 p-4 sm:p-5 rounded-2xl bg-[#F5F3EF]/80 border border-white/80">
+      <div className="flex items-center gap-3">
+        <span className={label + ' mb-0'}>Quantity</span>
+        <button type="button" onClick={() => setQuantity(Math.max(1, quantity - 1))} disabled={quantity <= 1} aria-label="One fewer" className="w-8 h-8 rounded-full border border-stone-200 bg-white/80 flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+          <Minus className="w-3.5 h-3.5" />
+        </button>
+        <span className="w-6 text-center text-[15px] font-sans" aria-live="polite">{quantity}</span>
+        <button type="button" onClick={() => setQuantity(Math.min(MAX_RESERVE, quantity + 1))} disabled={quantity >= MAX_RESERVE} aria-label="One more" className="w-8 h-8 rounded-full border border-stone-200 bg-white/80 flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+          <Plus className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <label className="block">
+          <span className={label}>Your name</span>
+          <input className={field} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={100} required />
+        </label>
+        <label className="block">
+          <span className={label}>Email</span>
+          <input className={field} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={254} required />
+        </label>
+      </div>
+      <label className="block">
+        <span className={label}>Gift note (optional)</span>
+        <textarea className={field + ' min-h-16'} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="Anything we should know, like gift wrapping" />
+      </label>
+      <label aria-hidden="true" className="absolute -left-[9999px] w-px h-px overflow-hidden">
+        Website
+        <input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
+      </label>
+      <p className="text-[13.5px] font-sans text-stone-700 leading-relaxed">
+        <strong>Reserve to buy.</strong> By reserving, you’re telling us you intend to buy {item} at <strong>{formatPrice(variant.priceCents * quantity)}</strong>. We’ll hold it for you and email you within 1 business day to arrange payment and delivery. You won’t be charged now. If you change your mind, just reply to our email.
+      </p>
+      <label className="flex items-start gap-2.5 text-[14px] font-sans text-[#2D3436] cursor-pointer">
+        <input type="checkbox" checked={intent} onChange={(e) => setIntent(e.target.checked)} className="mt-1 w-4 h-4 accent-[#71608E]" />
+        <span>I intend to buy this item at this price</span>
+      </label>
+      {problem && (
+        <p role="alert" className="text-[13.5px] font-sans font-semibold text-[#7E4F41]">
+          {problem}
+        </p>
+      )}
+      <button type="submit" disabled={!ready} className="py-2.5 px-6 rounded-full bg-[#71608E] text-white text-[14px] font-sans font-semibold shadow-sm hover:bg-[#8A79A5] transition-colors cursor-pointer disabled:cursor-not-allowed disabled:bg-stone-300">
+        {busy ? 'Reserving…' : 'Reserve to buy'}
+      </button>
+    </form>
+  );
+}
+
+interface Reserved {
+  number: string;
+  productName: string;
+  option: string | null;
+  quantity: number;
+  totalCents: number;
+  email?: string;
+}
+
+function ReservedNote({ r }: { r: Reserved }) {
+  return (
+    <div className="max-w-xl space-y-1.5 p-4 sm:p-5 rounded-2xl bg-[#EEF4EC] border border-white/80" aria-live="polite">
+      <p className="text-[17px] font-serif text-[#2D3436]">Thank you. Reservation {r.number} is held for you.</p>
+      <p className="text-[14px] font-sans text-stone-700">
+        {r.productName}
+        {r.option ? ` (${r.option})` : ''} × {r.quantity}, {formatPrice(r.totalCents)}
+      </p>
+      <p className="text-[13.5px] font-sans text-stone-600">We’ll email you{r.email ? ` at ${r.email}` : ''} within 1 business day to arrange payment and delivery. Keep the reservation number for any questions.</p>
+    </div>
+  );
+}
+
 interface CardProps {
   product: PublicProduct;
   open: boolean;
   onToggle: () => void;
   onAddToCart?: (product: PublicProduct, variant: PublicVariant) => void;
+  // KAN-68: Reserve in place of Add to cart; off after the last day.
+  reserve?: { open: boolean; onReserved: (r: Reserved) => void };
 }
 
-function ProductCard({ product, open, onToggle, onAddToCart }: CardProps) {
+function ProductCard({ product, open, onToggle, onAddToCart, reserve }: CardProps) {
   const hasOptions = product.variants.length > 1 || !!product.variants[0]?.option;
   const [chosen, setChosen] = useState<string | null>(null);
   const variant = hasOptions ? product.variants.find((v) => v.sku === chosen) : product.variants[0];
   const canAdd = !!variant && variant.stock !== 'out';
   const [first] = product.images;
+  const [reserving, setReserving] = useState(false);
+  const [reserved, setReserved] = useState<Reserved | null>(null);
 
   return (
     <div className={`bg-white/60 backdrop-blur-lg border border-white/80 rounded-[24px] shadow-[0_12px_32px_rgba(138,121,165,0.12)] overflow-hidden ${open ? 'col-span-2 lg:col-span-3 xl:col-span-4' : ''}`}>
@@ -130,7 +251,33 @@ function ProductCard({ product, open, onToggle, onAddToCart }: CardProps) {
                 </p>
               )}
 
-              {onAddToCart && (
+              {reserve &&
+                (reserved ? (
+                  <ReservedNote r={reserved} />
+                ) : reserving && variant && canAdd && reserve.open ? (
+                  <ReserveForm
+                    key={variant.sku}
+                    product={product}
+                    variant={variant}
+                    onReserved={(r) => {
+                      setReserved(r);
+                      reserve.onReserved(r);
+                    }}
+                  />
+                ) : (
+                  <div className="space-y-2">
+                    <button
+                      onClick={() => setReserving(true)}
+                      disabled={!canAdd || !reserve.open}
+                      className="py-2.5 px-6 rounded-full bg-[#71608E] text-white text-[14px] font-sans font-semibold shadow-sm hover:bg-[#8A79A5] transition-colors cursor-pointer disabled:cursor-not-allowed disabled:bg-stone-300"
+                    >
+                      Reserve
+                    </button>
+                    {!reserve.open && <p className="text-[12.5px] font-sans text-stone-500">Reservations have closed.</p>}
+                  </div>
+                ))}
+
+              {!reserve && onAddToCart && (
                 <button
                   onClick={() => variant && onAddToCart(product, variant)}
                   disabled={!canAdd}
@@ -349,7 +496,7 @@ interface ShopViewProps {
 const leavePage = (url: string) => window.location.assign(url);
 
 export default function ShopView({ cart, onAddToCart, orderSession, startWithCartOpen = false, navigate = leavePage, confirmEveryMs = 2000 }: ShopViewProps = {}) {
-  const [shop, setShop] = useState<PublicShop | null>(null);
+  const [shop, setShop] = useState<WebShop | null>(null);
   const [cartOpen, setCartOpen] = useState(startWithCartOpen);
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkoutProblem, setCheckoutProblem] = useState<string | null>(null);
@@ -360,10 +507,10 @@ export default function ShopView({ cart, onAddToCart, orderSession, startWithCar
 
   useEffect(() => {
     let live = true;
-    fetch('/api/shop')
+    fetch('/api/shop?view=web')
       .then((res) => {
         if (!res.ok) throw new Error(`shop ${res.status}`);
-        return res.json() as Promise<PublicShop>;
+        return res.json() as Promise<WebShop>;
       })
       .then((data) => live && setShop(data))
       .catch(() => live && setFailed(true));
@@ -373,6 +520,15 @@ export default function ShopView({ cart, onAddToCart, orderSession, startWithCar
   }, []);
 
   if (shop && shop.products.length === 0) return <EmbeddedStore />;
+
+  // KAN-68: reserve mode has no cart, checkout or payment policies.
+  const reserveMode = shop?.mode === 'reserve';
+  const reservationsOpen = shop?.reservationsOpen !== false;
+  const lastDay = shop?.reserveUntil ? new Date(`${shop.reserveUntil}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : null;
+  const reserve = reserveMode
+    ? { open: reservationsOpen, onReserved: (r: Reserved) => setAnnounce(`Reserved ${r.productName}. Your reservation number is ${r.number}.`) }
+    : undefined;
+  const showCart = !!cart && !reserveMode;
 
   const add =
     onAddToCart ??
@@ -427,8 +583,15 @@ export default function ShopView({ cart, onAddToCart, orderSession, startWithCar
         <div className="space-y-1.5">
           <h1 className="text-3xl sm:text-4xl font-serif text-[#2D3436]">Shop</h1>
           <p className="text-[14px] text-stone-600 font-sans">Yoga bags, accessories and clothes, chosen for your practice.</p>
+          {reserveMode && (
+            <p className="text-[14px] text-[#71608E] font-sans font-semibold max-w-2xl">
+              {reservationsOpen
+                ? `Reserve ${lastDay ? `until ${lastDay}` : 'now'} for Christmas gifting. You won’t pay on the site: we’ll email you to arrange payment and delivery.`
+                : 'Reservations for Christmas have closed. Thank you to everyone who reserved.'}
+            </p>
+          )}
         </div>
-        {cart && (
+        {showCart && (
           <button
             onClick={() => setCartOpen(!cartOpen)}
             aria-expanded={cartOpen}
@@ -449,7 +612,7 @@ export default function ShopView({ cart, onAddToCart, orderSession, startWithCar
 
       {orderSession && <OrderConfirmation session={orderSession} everyMs={confirmEveryMs} onConfirmed={() => cart?.clear()} />}
 
-      {cart && cartOpen && shop && (
+      {showCart && cart && cartOpen && shop && (
         <CartPanel
           cart={cart}
           shop={shop}
@@ -495,12 +658,12 @@ export default function ShopView({ cart, onAddToCart, orderSession, startWithCar
               </div>
             ))}
           {products.map((p) => (
-            <ProductCard key={p.id} product={p} open={openId === p.id} onToggle={() => setOpenId(openId === p.id ? null : p.id)} onAddToCart={add} />
+            <ProductCard key={p.id} product={p} open={openId === p.id} onToggle={() => setOpenId(openId === p.id ? null : p.id)} onAddToCart={add} reserve={reserve} />
           ))}
         </div>
       )}
 
-      {!failed && shop && (
+      {!failed && shop && !reserveMode && (
         <div className="flex justify-center pt-2">
           <PolicyLinks />
         </div>
