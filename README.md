@@ -466,6 +466,8 @@ Until at least one product is live, the Shop tab keeps showing the embedded SkiD
 | `SHOP_ALERT_EMAILS` | Who gets the store alerts, comma-separated. On Cloudflare's free plan each must be a verified destination address in Email Routing. |
 | `SHOP_EMAIL_FROM`, `SHOP_EMAIL_REPLY_TO` | Optional. The alerts' sender (default `orders@pranaveda.app`) and reply-to (default `info@pranaveda.app`). |
 | `SHOP_MEDIA_BASE` | Local preview only: `/shop-media/` serves product photos from `shop-seed/photos` before they're uploaded to `media.pranaveda.app`. |
+| `SHOP_MODE` | `reserve` turns on Christmas reservations (KAN-68, below): the website takes reservations instead of payments, and the apps' Shop tab hides. Unset is the normal shop. |
+| `SHOP_RESERVE_UNTIL` | With `SHOP_MODE=reserve`, the last day to reserve, as `YYYY-MM-DD`, to the end of that day in Pacific time. Unset means no last day. |
 
 #### Policies: terms of sale, shipping & returns (KAN-55)
 
@@ -475,9 +477,20 @@ Until at least one product is live, the Shop tab keeps showing the embedded SkiD
 - **The shipping prices and times** on `/shipping-returns` must match `SHIPPING` in `api/_lib/shopCheckout.ts`. `tests/shopPolicies.test.ts` fails if they drift apart, and if any page still has a "Decide" placeholder.
 - **Changing a policy:** edit the page, update its "Effective" date, and change the code with it if it's a rule the code follows (shipping prices, where we ship).
 
-#### Products: the Shop Library workbook (KAN-39, KAN-48)
+#### Christmas reservations (KAN-68)
 
-The Shop Library workbook is the source of truth, like the Food and Practice Libraries. It has four tabs, each with exactly these columns, in this order (`db/shop/parse.ts`):
+Until the company is formed and live payments are set up, `SHOP_MODE=reserve` lets shoppers on the website reserve products, for example for Christmas gifts. A reservation is a stated **intent to buy** at the price shown. Payment and delivery are arranged by email, off the site.
+
+- **The website's Shop tab** asks for `/api/shop?view=web`. In reserve mode that adds `mode`, `reserveUntil` and `reservationsOpen`. Each product's **Add to cart** becomes **Reserve**, which opens a form in the card: quantity, name, email, an optional gift note, and an "I intend to buy this item at this price" box the button waits on. The wording says what they're reserving and the total, that they won't be charged now, and that we'll email within 1 business day. There's no cart, checkout or Terms of sale / Shipping & returns links, and My orders hides for buyers with no orders. After the last day, Reserve is turned off.
+- **The apps** ask for plain `/api/shop`, which has no products in reserve mode, so their Shop tab stays hidden and no app release is needed.
+- **`POST /api/shop/reserve`** (`api/_lib/shopReserve.ts`) takes the stock and saves the reservation in one statement, numbered R-1001, R-1002 and so on (`shop_reservations`, migration 0023). Two shoppers can't both get the last unit, and open checkouts' holds are counted. The price comes from the database, never the browser. It's rate limited (5 a minute, 30 a day). A hidden field catches bots. `POST /api/shop/checkout` answers 403 `reserve_only`.
+- **The store's alert** goes to `SHOP_ALERT_EMAILS` through Cloudflare, with Reply-To set to the shopper, so replying reaches them. Shoppers get no automatic email. A failed email never undoes a reservation.
+- **`/admin/orders` → Reservations** lists them with the item, total, name, email (a reply link) and note. **Done** keeps the stock off. **Cancel** asks first, then puts the stock back, once. The alert's link opens this tab (`?tab=reservations`). Done and cancelled reservations are deleted 30 days later, as `/privacy` says.
+- **To turn it on:** set `SHOP_MODE=reserve` and `SHOP_RESERVE_UNTIL` in Vercel Production, then redeploy. **To turn it off:** remove `SHOP_MODE`, set the products' `active` to no in the Shop Library, import it, and redeploy.
+
+#### Products: the Shop Library (KAN-39, KAN-48, KAN-69)
+
+The Shop Library is the source of truth, like the Food and Practice Libraries. It lives in the Google Sheet [PranaVeda – Shop Library](https://docs.google.com/spreadsheets/d/1IKsxJVVP9kA9yxXGNojAzlUiqT0plC9zex5cRBcTh00/edit), shared with Hetan and Niral as editors. **To change prices, stock or which products show:** edit the Sheet, then ask Claude to "import the Shop Library". Claude downloads it as .xlsx, runs a dry run, imports it to the dev database, and imports it to production only with Hetan's OK. Products show on the site once both the product and its variant are `active`. It has four tabs, each with exactly these columns, in this order (`db/shop/parse.ts`):
 
 | Tab | Columns |
 |---|---|

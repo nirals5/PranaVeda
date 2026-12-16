@@ -83,3 +83,19 @@ describe('the privacy policy covers shop orders', () => {
     expect(page('privacy')).toContain('href="/shipping-returns"');
   });
 });
+
+// KAN-68: Christmas reservations collect a name, email and note.
+describe('the privacy policy covers reservations', () => {
+  const text = words('privacy');
+
+  it('says what a reservation keeps, why, and for how long', () => {
+    expect(text).toMatch(/When you reserve from the Shop/);
+    expect(text).toMatch(/your name, email address, any note you add and what you reserved/);
+    expect(text).toMatch(/arrange payment and delivery/);
+    expect(text).toMatch(/deleted 30 days after/);
+  });
+
+  it('names Cloudflare as sending the reservation emails', () => {
+    expect(text).toMatch(/Cloudflare.*reservations/);
+  });
+});
