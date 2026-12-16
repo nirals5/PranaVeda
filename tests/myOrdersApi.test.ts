@@ -1,6 +1,6 @@
 import express, { type Request, type Response } from 'express';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buyerStatus, registerMyOrdersRoutes, type MyOrder, type MyOrdersStore } from '../api/_lib/shopMyOrders.js';
 
 // KAN-54: GET /api/shop/orders, a signed-in buyer's own orders. Sign-in and
@@ -64,6 +64,25 @@ describe('GET /api/shop/orders', () => {
       { userId: 'user-a', email: 'a@example.com' },
       { userId: 'user-b', email: null },
     ]);
+  });
+});
+
+// KAN-68: in reserve mode the website hides My orders for buyers with none.
+describe('GET /api/shop/orders in reserve mode', () => {
+  it('says the shop is taking reservations', async () => {
+    vi.stubEnv('SHOP_MODE', 'reserve');
+    try {
+      const { app } = appWith();
+      const res = await request(app).get('/api/shop/orders').set('Authorization', 'user-b|');
+      expect(res.body).toEqual({ orders: [], mode: 'reserve' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('adds nothing with the switch off', async () => {
+    const { app } = appWith();
+    expect((await request(app).get('/api/shop/orders').set('Authorization', 'user-b|')).body).toEqual({ orders: [] });
   });
 });
 

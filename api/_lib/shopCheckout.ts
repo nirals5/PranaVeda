@@ -7,6 +7,7 @@ import { getUser } from './users.js';
 import { MAX_LINES, MAX_QUANTITY } from './cartLines.js';
 import { defaultNotifier } from './shopEmail.js';
 import type { ShopNotifier } from './shopNotify.js';
+import { reserveMode } from './shopMode.js';
 
 // Checkout (KAN-50): Stripe's hosted payment page, and turning a payment into
 // an order.
@@ -260,6 +261,8 @@ export function registerCheckoutRoutes(app: Express, deps: CheckoutDeps) {
   app.post('/api/shop/checkout', express.json(), async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!isSameOrigin(req)) return res.status(403).json({ error: 'cross_origin' });
+    // KAN-68: no payments while the shop takes Christmas reservations.
+    if (reserveMode()) return res.status(403).json({ error: 'reserve_only' });
     const wanted = checkoutRequest(req.body);
     // The iPhone (KAN-56) and Android (KAN-57) apps come back through /api/shop/app-return.
     const client = (req.body as { client?: unknown } | undefined)?.client;

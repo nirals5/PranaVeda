@@ -11,7 +11,7 @@ import { getDb, schema } from './db.js';
 // UTC day. If the count cannot be read the request is let through — a database
 // problem should not silence Amrita.
 
-export type LimitedRoute = 'chat' | 'coaching' | 'insight' | 'voice' | 'calendar' | 'usage' | 'refund';
+export type LimitedRoute = 'chat' | 'coaching' | 'insight' | 'voice' | 'calendar' | 'usage' | 'refund' | 'reserve';
 
 // Requests per caller per window. Generous for a real person (a busy day of
 // conversation is well under the daily figure); a script hits them quickly.
@@ -23,6 +23,7 @@ export const LIMITS: Record<LimitedRoute, { minute: number; day: number }> = {
   calendar: { minute: 10, day: 300 },
   usage: { minute: 20, day: 1000 }, // usage counts (KAN-32): batches of up to 50 events
   refund: { minute: 5, day: 50 }, // refunds and approvals from the admin orders page (KAN-59)
+  reserve: { minute: 5, day: 30 }, // Christmas reservations from the website (KAN-68)
 };
 
 // Each route's limits can be changed without a code change: RATE_LIMIT_CHAT,

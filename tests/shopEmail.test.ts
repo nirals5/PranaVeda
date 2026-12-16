@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { alertEmail, cloudflareSender, emailNotifier, orderPlacedEmail, type EmailMessage } from '../api/_lib/shopEmail.js';
+import { alertEmail, cloudflareSender, emailNotifier, orderPlacedEmail, reservationNotifier, type EmailMessage } from '../api/_lib/shopEmail.js';
 import type { OrderNotice } from '../api/_lib/shopNotify.js';
 
 // KAN-51: store alerts by email through Cloudflare Email Sending. Cloudflare
@@ -165,5 +165,30 @@ describe('the store notifier', () => {
     await notifier.refunded({ number: 'PV-1020', email: 'buyer@example.com', amountCents: 2000, refundedCents: 2000, full: false });
     expect(send).not.toHaveBeenCalled();
     vi.restoreAllMocks();
+  });
+});
+
+// KAN-68: a reservation's alert goes to the store with Reply-To set to the
+// shopper, so answering it reaches them.
+describe('the reservation alert', () => {
+  it('sends a message’s own reply-to in place of the setting', async () => {
+    vi.stubEnv('SHOP_EMAIL_REPLY_TO', 'finance@pranaveda.app');
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ success: true, result: {} })));
+    await cloudflareSender(fetch as never)!({ to: ['a@example.com'], subject: 's', html: 'h', text: 't', replyTo: 'shopper@example.com' });
+    expect(JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body)).reply_to).toBe('shopper@example.com');
+  });
+
+  it('emails every alert address once, replying to the shopper', async () => {
+    const sent: EmailMessage[] = [];
+    const notifier = reservationNotifier({ send: async (m) => void sent.push(m), wait: async () => {} });
+    await notifier.reservationMade({ number: 'R-1001', productName: 'Leo bag', option: null, quantity: 1, priceCents: 5500, name: 'Asha', email: 'asha@example.com', note: null });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toEqual(['owner@example.com', 'partner@example.com']);
+    expect(sent[0].replyTo).toBe('asha@example.com');
+    expect(sent[0].subject).toBe('Reservation R-1001: Leo bag × 1');
+  });
+
+  it('never throws when email isn’t set up', async () => {
+    await expect(reservationNotifier({ send: null }).reservationMade({ number: 'R-1001', productName: 'Leo bag', option: null, quantity: 1, priceCents: 5500, name: 'Asha', email: 'asha@example.com', note: null })).resolves.toBeUndefined();
   });
 });

@@ -162,6 +162,13 @@
       "when": 1796245601513,
       "tag": "0022_shop_refunds_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797441879906,
+      "tag": "0023_shop_reservations",
+      "breakpoints": true
     }
   ]
 }

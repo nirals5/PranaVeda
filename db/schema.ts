@@ -938,3 +938,28 @@ export const shopOrderEvents = pgTable(
   },
   (t) => [index('shop_order_events_order_idx').on(t.orderId)]
 );
+
+// KAN-68: Christmas reservations, while SHOP_MODE=reserve. A shopper says
+// they intend to buy an item at the shown price; its stock is taken off at
+// once and payment and delivery are arranged by email. Done and cancelled
+// reservations are deleted after 30 days (api/_lib/shopReserve.ts).
+export const shopReservations = pgTable(
+  'shop_reservations',
+  {
+    id: serial('id').primaryKey(),
+    number: text('number').generatedAlwaysAs(sql`'R-' || (id + 1000)`), // R-1001, R-1002…
+    sku: text('sku').notNull(), // not a foreign key: the item can leave the sheet
+    productName: text('product_name').notNull(),
+    option: text('option'),
+    priceCents: integer('price_cents').notNull(), // each, from the shop at the time
+    quantity: integer('quantity').notNull(),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    note: text('note'),
+    status: text('status').notNull().default('open'), // open, done, cancelled
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+    handledBy: text('handled_by'), // the admin who marked it done or cancelled
+  },
+  (t) => [index('shop_reservations_status_idx').on(t.status, t.updatedAt)]
+);

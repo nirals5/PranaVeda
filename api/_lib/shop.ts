@@ -2,6 +2,7 @@ import type { Express } from 'express';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { getDb, schema } from './db.js';
 import { IMAGE_ORIGIN } from '../../db/shop/parse.js';
+import { reservationsOpen, reserveMode, reserveUntil } from './shopMode.js';
 
 // PranaVeda's own store (KAN-38). GET /api/shop serves the active products
 // from the shop tables, which `npm run shop:import` fills from the Shop
@@ -49,6 +50,14 @@ export interface PublicProduct {
 export interface PublicShop {
   categories: { id: string; name: string }[];
   products: PublicProduct[];
+}
+
+// What the website gets (?view=web): in reserve mode (KAN-68) also the mode,
+// the last day to reserve, and whether reservations are still open.
+export interface WebShop extends PublicShop {
+  mode?: 'reserve';
+  reserveUntil?: string | null;
+  reservationsOpen?: boolean;
 }
 
 const RANK: Record<StockState, number> = { in: 2, low: 1, out: 0 };
@@ -137,7 +146,7 @@ export async function loadShopRows(): Promise<ShopRows> {
 // request tries again.
 export function registerShopRoute(app: Express, load: () => Promise<ShopRows> = loadShopRows, now: () => number = Date.now) {
   let copy: { shop: PublicShop; at: number } | undefined;
-  app.get('/api/shop', async (_req, res) => {
+  app.get('/api/shop', async (req, res) => {
     if (!copy || now() - copy.at >= TTL_MS) {
       try {
         copy = { shop: publicShop(await load()), at: now() };
@@ -153,6 +162,11 @@ export function registerShopRoute(app: Express, load: () => Promise<ShopRows> = 
       }
     }
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=300');
-    res.json(copy.shop);
+    // KAN-68: in reserve mode only the website (?view=web) gets the products,
+    // with the mode and last day; the apps get none, so their Shop tab hides.
+    if (!reserveMode()) return void res.json(copy.shop);
+    if (req.query.view !== 'web') return void res.json({ categories: [], products: [] });
+    const until = reserveUntil();
+    res.json({ ...copy.shop, mode: 'reserve', reserveUntil: until, reservationsOpen: reservationsOpen(new Date(now()), until) });
   });
 }
