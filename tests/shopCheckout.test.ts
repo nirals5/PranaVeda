@@ -275,6 +275,21 @@ describe('POST /api/shop/checkout', () => {
     expect(stripe.createSession).not.toHaveBeenCalled();
   });
 
+  // KAN-68: no payments while the shop takes Christmas reservations.
+  it('refuses checkout in reserve mode, opening nothing', async () => {
+    vi.stubEnv('SHOP_MODE', 'reserve');
+    try {
+      const { app, store, stripe } = appWith();
+      const res = await request(app).post('/api/shop/checkout').send({ lines: [{ sku: 'PV-1', quantity: 1 }] });
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe('reserve_only');
+      expect(store.reserved).toHaveLength(0);
+      expect(stripe.createSession).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('refuses more than 10 of an item', async () => {
     const { app } = appWith();
     expect((await request(app).post('/api/shop/checkout').send({ lines: [{ sku: 'PV-1', quantity: 11 }] })).status).toBe(400);

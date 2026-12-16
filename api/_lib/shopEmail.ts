@@ -1,4 +1,4 @@
-import { logNotifier, type OrderNotice, type ShopNotifier } from './shopNotify.js';
+import { logNotifier, logReservationNotifier, type OrderNotice, type ReservationNotice, type ReservationNotifier, type ShopNotifier } from './shopNotify.js';
 
 // Store alerts by email (KAN-51), sent through Cloudflare Email Sending's REST
 // API. On Cloudflare's free plan it delivers only to addresses verified in
@@ -19,6 +19,7 @@ export interface EmailMessage {
   subject: string;
   html: string;
   text: string;
+  replyTo?: string; // default SHOP_EMAIL_REPLY_TO (a reservation's alert: the shopper)
 }
 export type SendEmail = (message: EmailMessage) => Promise<void>;
 
@@ -34,7 +35,7 @@ export function cloudflareSender(fetchFn: typeof fetch = fetch): SendEmail | nul
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         from: setting('SHOP_EMAIL_FROM') || 'orders@pranaveda.app',
-        reply_to: setting('SHOP_EMAIL_REPLY_TO') || 'info@pranaveda.app',
+        reply_to: m.replyTo || setting('SHOP_EMAIL_REPLY_TO') || 'info@pranaveda.app',
         to: m.to,
         subject: m.subject,
         html: m.html,
@@ -82,6 +83,18 @@ ${paragraphs.map(para).join('\n')}
 
 const ordersLink = () => ({ href: `${siteUrl()}/admin/orders`, label: 'Open the orders page' });
 
+// KAN-68: a Christmas reservation. Replying to the alert reaches the shopper.
+export function reservationEmail(n: ReservationNotice): { subject: string; html: string; text: string } {
+  const item = `${n.productName}${n.option ? ` (${n.option})` : ''} × ${n.quantity}`;
+  const paragraphs = [
+    [`${item} at ${money(n.priceCents)} each: ${money(n.priceCents * n.quantity)}`],
+    [`From ${n.name} (${n.email})`],
+    ...(n.note ? [['Their note:', n.note]] : []),
+    ['They’ve said they intend to buy it, and the stock is held for them. Reply to this email to reach them and arrange payment and delivery. Mark it Done or Cancel it on the Reservations tab.'],
+  ];
+  return { subject: `Reservation ${n.number}: ${item}`, ...layout(`Reservation ${n.number}`, paragraphs, { href: `${siteUrl()}/admin/orders?tab=reservations`, label: 'Open the reservations' }) };
+}
+
 export function orderPlacedEmail(n: OrderNotice): { subject: string; html: string; text: string } {
   const attention = n.status === 'needs_attention';
   const subject = attention ? `Order ${n.number} needs attention: paid, but the stock had run out` : `New order ${n.number}: ${money(n.totalCents)}`;
@@ -100,12 +113,10 @@ export function alertEmail(subject: string, detail: string): { subject: string; 
   return { subject: `PranaVeda Shop: ${subject}`, ...layout(subject, [[detail]], ordersLink()) };
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-const RETRY_WAITS = [500, 2000];
-
-export function emailNotifier(deps: { send?: SendEmail | null; wait?: (ms: number) => Promise<void> } = {}): ShopNotifier {
+// Sends one alert to SHOP_ALERT_EMAILS, retrying twice; never throws.
+function alertDelivery(deps: { send?: SendEmail | null; wait?: (ms: number) => Promise<void> }) {
   const wait = deps.wait ?? sleep;
-  const deliver = async (what: string, message: Omit<EmailMessage, 'to'>) => {
+  return async (what: string, message: Omit<EmailMessage, 'to'>) => {
     const send = deps.send === undefined ? cloudflareSender() : deps.send;
     const to = alertRecipients();
     if (!send || !to.length) {
@@ -125,6 +136,13 @@ export function emailNotifier(deps: { send?: SendEmail | null; wait?: (ms: numbe
       }
     }
   };
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const RETRY_WAITS = [500, 2000];
+
+export function emailNotifier(deps: { send?: SendEmail | null; wait?: (ms: number) => Promise<void> } = {}): ShopNotifier {
+  const deliver = alertDelivery(deps);
   return {
     // Buyers get Stripe's refund receipt.
     refunded: (n) => logNotifier.refunded(n),
@@ -141,3 +159,13 @@ export function emailNotifier(deps: { send?: SendEmail | null; wait?: (ms: numbe
 
 // What the checkout webhook and the refund routes use.
 export const defaultNotifier: ShopNotifier = emailNotifier();
+
+export function reservationNotifier(deps: { send?: SendEmail | null; wait?: (ms: number) => Promise<void> } = {}): ReservationNotifier {
+  const deliver = alertDelivery(deps);
+  return {
+    async reservationMade(n) {
+      await logReservationNotifier.reservationMade(n);
+      await deliver(`reservation ${n.number}`, { ...reservationEmail(n), replyTo: n.email });
+    },
+  };
+}

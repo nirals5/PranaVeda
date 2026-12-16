@@ -21,6 +21,7 @@ import { registerCartRoutes } from './_lib/shopCart.js';
 import { registerCheckoutRoutes } from './_lib/shopCheckout.js';
 import { dbCheckoutStore } from './_lib/shopOrders.js';
 import { dbAdminStore, registerAdminRoutes } from './_lib/shopAdmin.js';
+import { dbReserveStore, registerReserveRoutes } from './_lib/shopReserve.js';
 import { dbMyOrdersStore, registerMyOrdersRoutes } from './_lib/shopMyOrders.js';
 import { dbRefundStore, registerRefundRoutes } from './_lib/shopRefunds.js';
 import { DOSHA_GUIDE, DOSHA_GUIDE_NOTE } from './_lib/doshaGuide.js';
@@ -2467,6 +2468,7 @@ registerShopRoute(app);
 registerCartRoutes(app);
 registerCheckoutRoutes(app, { store: dbCheckoutStore });
 registerAdminRoutes(app, { store: dbAdminStore });
+registerReserveRoutes(app, { store: dbReserveStore }); // KAN-68: Christmas reservations (SHOP_MODE=reserve)
 registerMyOrdersRoutes(app, { store: dbMyOrdersStore });
 registerRefundRoutes(app, { store: dbRefundStore });
 

@@ -455,3 +455,89 @@ describe('admin orders page', () => {
     expect(within(low).getByText(/2 left/)).toBeTruthy();
   });
 });
+
+// KAN-68: Christmas reservations on their own tab, with Done and Cancel.
+describe('reservations on the admin page', () => {
+  const rsv = (number: string, status = 'open') => ({
+    number,
+    sku: 'PV-3',
+    productName: 'Om T-shirt',
+    option: 'M',
+    priceCents: 2500,
+    quantity: 2,
+    name: 'Asha Patel',
+    email: 'asha@example.com',
+    note: 'Gift wrap, please',
+    status,
+    createdAt: '2026-12-16T18:00:00.000Z',
+    handledBy: null as string | null,
+  });
+  let list: ReturnType<typeof rsv>[];
+  beforeEach(() => {
+    list = [rsv('R-1002'), rsv('R-1001', 'done')];
+    const orders = (globalThis.fetch as unknown as (url: string, init?: RequestInit) => Promise<Response>).bind(globalThis);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        if (url === '/api/shop/admin/reservations') {
+          calls.push({ url, method });
+          return new Response(JSON.stringify({ reservations: list }));
+        }
+        const act = url.match(/^\/api\/shop\/admin\/reservations\/(R-\d+)\/(done|cancel)$/);
+        if (act && method === 'POST') {
+          calls.push({ url, method });
+          const r = list.find((x) => x.number === act[1])!;
+          Object.assign(r, { status: act[2] === 'done' ? 'done' : 'cancelled', handledBy: 'owner@example.com' });
+          return new Response(JSON.stringify({ reservation: r }));
+        }
+        return orders(url, init);
+      })
+    );
+  });
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  const openTab = async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reservations' }));
+    return screen.findByRole('region', { name: 'Reservations' });
+  };
+
+  it('lists each reservation with the item, total, shopper and note', async () => {
+    const panel = await openTab();
+    const row = await within(panel).findByRole('listitem', { name: /R-1002/ });
+    expect(row.textContent).toContain('Om T-shirt · M × 2');
+    expect(row.textContent).toContain('$50');
+    expect(row.textContent).toContain('Asha Patel');
+    expect(row.textContent).toContain('Gift wrap, please');
+    expect(within(row).getByRole('link', { name: 'asha@example.com' }).getAttribute('href')).toBe('mailto:asha@example.com?subject=Your%20PranaVeda%20reservation%20R-1002');
+    expect(within(row).getByText('Open')).toBeTruthy();
+    const done = within(panel).getByRole('listitem', { name: /R-1001/ });
+    expect(within(done).queryByRole('button', { name: /Done|Cancel/ })).toBeNull();
+  });
+
+  it('marks one done', async () => {
+    const panel = await openTab();
+    const row = await within(panel).findByRole('listitem', { name: /R-1002/ });
+    fireEvent.click(within(row).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(within(row).getByText('Done')).toBeTruthy());
+    expect(calls.some((c) => c.url === '/api/shop/admin/reservations/R-1002/done' && c.method === 'POST')).toBe(true);
+  });
+
+  it('cancels only after confirming, saying the stock goes back', async () => {
+    const panel = await openTab();
+    const row = await within(panel).findByRole('listitem', { name: /R-1002/ });
+    fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }));
+    expect(row.textContent).toMatch(/puts 2 back in stock/);
+    expect(calls.some((c) => c.url.endsWith('/cancel'))).toBe(false);
+    fireEvent.click(within(row).getByRole('button', { name: 'Yes, cancel it' }));
+    await waitFor(() => expect(within(row).getByText('Cancelled')).toBeTruthy());
+    expect(calls.some((c) => c.url === '/api/shop/admin/reservations/R-1002/cancel' && c.method === 'POST')).toBe(true);
+  });
+
+  it('opens on the Reservations tab from the alert email’s link', async () => {
+    window.history.replaceState(null, '', '/admin/orders?tab=reservations');
+    show();
+    expect(await screen.findByRole('region', { name: 'Reservations' })).toBeTruthy();
+  });
+});

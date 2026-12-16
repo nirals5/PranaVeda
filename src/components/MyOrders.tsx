@@ -20,6 +20,9 @@ const itemText = (i: MyOrder['items'][number]) => `${i.name}${i.option ? ` · ${
 export default function MyOrders({ auth, onOpenShop }: { auth: Pick<Auth, 'status' | 'user'>; onOpenShop: () => void }) {
   const [orders, setOrders] = useState<MyOrder[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // KAN-68: while the shop only takes Christmas reservations, a buyer with no
+  // orders isn't shown an empty panel pointing at a shop they can't buy from.
+  const [reserveOnly, setReserveOnly] = useState(false);
   const userId = auth.status === 'user' ? auth.user?.id : null;
 
   useEffect(() => {
@@ -31,7 +34,9 @@ export default function MyOrders({ auth, onOpenShop }: { auth: Pick<Auth, 'statu
       .then(async ({ response }) => {
         if (!live) return;
         if (!response.ok) return setFailed(true);
-        setOrders(((await response.json()) as { orders: MyOrder[] }).orders);
+        const body = (await response.json()) as { orders: MyOrder[]; mode?: string };
+        setReserveOnly(body.mode === 'reserve');
+        setOrders(body.orders);
       })
       .catch(() => live && setFailed(true));
     return () => {
@@ -40,6 +45,7 @@ export default function MyOrders({ auth, onOpenShop }: { auth: Pick<Auth, 'statu
   }, [userId]);
 
   if (!userId) return null;
+  if (reserveOnly && orders?.length === 0) return null;
   return (
     <section
       aria-label="My orders"

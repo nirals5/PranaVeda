@@ -4,6 +4,7 @@ import { getDb, schema } from './db.js';
 import { requireUser } from './http.js';
 import { returnOwedSql, returnPendingSql } from './shopReturns.js';
 import { trackingUrl } from './shopShipping.js';
+import { reserveMode } from './shopMode.js';
 
 // My orders (KAN-54): GET /api/shop/orders, a signed-in buyer's own orders,
 // for the Profile screen. Only what the buyer needs to see: no address or
@@ -44,7 +45,9 @@ export function registerMyOrdersRoutes(app: Express, deps: { store: MyOrdersStor
       res.setHeader('Cache-Control', 'no-store');
       const user = await userOf(req, res);
       if (!user) return;
-      res.json({ orders: await deps.store.ordersFor(user.id, user.email) });
+      const orders = await deps.store.ordersFor(user.id, user.email);
+      // KAN-68: the website hides My orders for buyers with none in reserve mode.
+      res.json(reserveMode() ? { orders, mode: 'reserve' } : { orders });
     } catch (err) {
       console.error('[shop] my orders failed:', err instanceof Error ? err.message : err);
       if (!res.headersSent) res.status(503).json({ error: 'orders_unavailable' });

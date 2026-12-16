@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, ArrowLeft, BadgeDollarSign, PackageCheck, Printer, Search, Undo2 } from 'lucide-react';
 import type { LowStockRow, OrderDetail, OrderSummary } from '../../api/_lib/shopAdmin';
 import type { RefundLimits, RefundRow, WeekRefund } from '../../api/_lib/shopRefunds';
+import type { Reservation } from '../../api/_lib/shopReserve';
 import { CARRIERS, trackingUrl } from '../../api/_lib/shopShipping';
 import { fetchWithSession } from '../lib/auth';
 import type { Auth } from '../hooks/useAuth';
@@ -20,7 +21,10 @@ const TABS: { status: string; label: string }[] = [
   { status: 'to_refund', label: 'Returns to refund' }, // KAN-63: returned items not yet refunded
   { status: 'shipped', label: 'Shipped' },
   { status: 'refunded', label: 'Refunded' },
+  { status: 'reservations', label: 'Reservations' }, // KAN-68: Christmas reservations, not orders
 ];
+const RESERVATIONS = 'reservations';
+const RESERVATION_LABEL: Record<string, string> = { open: 'Open', done: 'Done', cancelled: 'Cancelled' };
 const STATUS_LABEL: Record<string, string> = { paid: 'To ship', needs_attention: 'Needs attention', shipped: 'Shipped', refunded: 'Refunded' };
 const ACTION_LABEL: Record<string, string> = {
   paid: 'Paid',
@@ -697,6 +701,108 @@ function RefundsPanel({ info, signIn, onChanged }: { info: RefundsInfo; signIn: 
 }
 
 // What goes in the box: no prices.
+// KAN-68: Christmas reservations. Each is a shopper's stated intent to buy;
+// the store emails them to arrange payment and delivery, then marks it Done.
+// Cancel puts the stock back, so it asks first.
+function ReservationRow({ r, onChanged }: { r: Reservation; onChanged: (r: Reservation) => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const act = async (action: 'done' | 'cancel') => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const { response } = await fetchWithSession(`/api/shop/admin/reservations/${r.number}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const body = (await response.json().catch(() => ({}))) as { reservation?: Reservation; error?: string };
+      if (response.ok && body.reservation) onChanged(body.reservation);
+      else setProblem(body.error === 'not_open' ? 'It was already marked done or cancelled. Reload to see it.' : 'That didn’t work just now. Please try again.');
+    } catch {
+      setProblem('That didn’t work just now. Please try again.');
+    }
+    setBusy(false);
+    setConfirming(false);
+  };
+  const subject = encodeURIComponent(`Your PranaVeda reservation ${r.number}`);
+  const button = 'py-1.5 px-4 rounded-full text-[12.5px] font-sans font-semibold border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
+  return (
+    <li aria-label={`${r.number}, ${r.productName}`} className="px-5 sm:px-6 py-4 space-y-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="font-mono text-[13px] font-bold text-[#2D3436] w-20">{r.number}</span>
+        <span className="text-[13px] font-sans text-stone-500 w-40">{when(r.createdAt)}</span>
+        <span className="flex-1 min-w-[160px] text-[14px] font-sans text-stone-700">
+          {r.productName}
+          {r.option ? ` · ${r.option}` : ''} × {r.quantity}
+        </span>
+        <span className="text-[14px] font-sans font-semibold text-[#2D3436]">{formatPrice(r.priceCents * r.quantity)}</span>
+        <StatusPill status={RESERVATION_LABEL[r.status] ?? r.status} />
+      </div>
+      <p className="text-[13.5px] font-sans text-stone-600">
+        {r.name} ·{' '}
+        <a href={`mailto:${r.email}?subject=${subject}`} className="underline underline-offset-2 hover:text-[#71608E]">
+          {r.email}
+        </a>
+        {r.handledBy ? <span className="text-stone-400"> · by {r.handledBy}</span> : null}
+      </p>
+      {r.note && <p className="text-[13.5px] font-sans text-stone-600 italic">“{r.note}”</p>}
+      {r.status === 'open' &&
+        (confirming ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[13.5px] font-sans text-[#7E4F41]">Cancelling {r.number} puts {r.quantity} back in stock. Cancel it?</span>
+            <button onClick={() => act('cancel')} disabled={busy} className={`${button} bg-[#7E4F41] border-[#7E4F41] text-white`}>
+              Yes, cancel it
+            </button>
+            <button onClick={() => setConfirming(false)} disabled={busy} className={`${button} bg-white/70 border-stone-200 text-stone-700`}>
+              Keep it
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => act('done')} disabled={busy} className={`${button} bg-[#71608E] border-[#71608E] text-white hover:bg-[#8A79A5]`}>
+              Done
+            </button>
+            <button onClick={() => setConfirming(true)} disabled={busy} className={`${button} bg-white/70 border-stone-200 text-stone-700 hover:border-[#7E4F41]`}>
+              Cancel
+            </button>
+          </div>
+        ))}
+      {problem && (
+        <p role="alert" className="text-[13px] font-sans font-semibold text-[#7E4F41]">
+          {problem}
+        </p>
+      )}
+    </li>
+  );
+}
+
+function ReservationsPanel() {
+  const [list, setList] = useState<Reservation[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    get('/api/shop/admin/reservations')
+      .then(async (res) => {
+        if (!res.ok) return setFailed(true);
+        setList(((await res.json()) as { reservations: Reservation[] }).reservations);
+      })
+      .catch(() => setFailed(true));
+  }, []);
+  return (
+    <section aria-label="Reservations" className="space-y-3">
+      <p className="text-[13.5px] font-sans text-stone-600">
+        Christmas reservations: each shopper said they intend to buy at the price shown, and the stock is held for them. Email them to arrange payment and delivery, then mark it Done. Done and cancelled reservations are deleted after 30 days.
+      </p>
+      {failed && <p className="text-[14px] font-sans text-stone-500">The reservations couldn't be loaded just now.</p>}
+      {list && list.length === 0 && <p className="text-[14px] font-sans text-stone-500">No reservations yet.</p>}
+      {list && list.length > 0 && (
+        <ul className={`${PANEL} overflow-hidden divide-y divide-stone-200/50`}>
+          {list.map((r) => (
+            <ReservationRow key={r.number} r={r} onChanged={(next) => setList((cur) => cur && cur.map((x) => (x.number === next.number ? next : x)))} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function PackingSlip({ order }: { order: OrderDetail }) {
   return (
     <section aria-label="Packing slip" className="hidden print:block p-8 font-sans text-black space-y-6">
@@ -732,7 +838,8 @@ function PackingSlip({ order }: { order: OrderDetail }) {
 }
 
 export default function AdminOrders({ auth, signIn, print = () => window.print() }: Props) {
-  const [tab, setTab] = useState('');
+  // The reservation alert's link opens the Reservations tab (?tab=reservations).
+  const [tab, setTab] = useState(() => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === RESERVATIONS ? RESERVATIONS : ''));
   const [query, setQuery] = useState('');
   const [orders, setOrders] = useState<OrderSummary[] | null>(null);
   const [forbidden, setForbidden] = useState(false);
@@ -758,10 +865,10 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
   }, [tab, query]);
 
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn || tab === RESERVATIONS) return;
     const t = setTimeout(() => load().catch(() => setFailed(true)), query ? 300 : 0);
     return () => clearTimeout(t);
-  }, [signedIn, load, query]);
+  }, [signedIn, load, query, tab]);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -858,6 +965,7 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
             {t.label}
           </button>
         ))}
+        {tab !== RESERVATIONS && (
         <label className="relative w-full sm:w-auto sm:ml-auto">
           <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
@@ -869,14 +977,17 @@ export default function AdminOrders({ auth, signIn, print = () => window.print()
             className="rounded-full border border-white/80 bg-white/70 pl-9 pr-4 py-2 text-[14px] font-sans text-stone-800 shadow-[0_4px_14px_rgba(0,0,0,0.03)] w-full sm:w-64"
           />
         </label>
+        )}
       </div>
+
+      {tab === RESERVATIONS && <ReservationsPanel />}
 
       {refunds && <RefundsPanel info={refunds} signIn={signIn} onChanged={() => void refreshRefunds().then(() => load().catch(() => {}))} />}
 
-      {failed && <p className="text-[14px] font-sans text-stone-500">The orders couldn't be loaded just now.</p>}
-      {orders && orders.length === 0 && <p className="text-[14px] font-sans text-stone-500">No orders here.</p>}
+      {tab !== RESERVATIONS && failed && <p className="text-[14px] font-sans text-stone-500">The orders couldn't be loaded just now.</p>}
+      {tab !== RESERVATIONS && orders && orders.length === 0 && <p className="text-[14px] font-sans text-stone-500">No orders here.</p>}
 
-      {orders && orders.length > 0 && (
+      {tab !== RESERVATIONS && orders && orders.length > 0 && (
         <ul className={`${PANEL} overflow-hidden divide-y divide-stone-200/50`}>
           {orders.map((o) => (
             <li key={o.number}>

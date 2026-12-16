@@ -1,6 +1,6 @@
 import express from 'express';
 import request from 'supertest';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LOW_STOCK, publicShop, registerShopRoute, stockState, type ShopRows } from '../api/_lib/shop.js';
 
 // KAN-39: GET /api/shop, what the Shop tab reads. The database is faked.
@@ -174,5 +174,44 @@ describe('GET /api/shop', () => {
     expect(res.body.error).toBeTruthy();
     fail = false;
     expect((await request(app).get('/api/shop')).status).toBe(200);
+  });
+});
+
+// KAN-68: Christmas reservations. In reserve mode only the website, which
+// asks for ?view=web, gets the products; the apps' plain request gets none,
+// so their Shop tab stays hidden.
+describe('GET /api/shop in reserve mode', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const appWith = (now = () => Date.parse('2026-12-16T18:00:00Z')) => {
+    const app = express();
+    registerShopRoute(app, async () => rows(), now);
+    return app;
+  };
+
+  it('gives the apps no products', async () => {
+    vi.stubEnv('SHOP_MODE', 'reserve');
+    const res = await request(appWith()).get('/api/shop');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ categories: [], products: [] });
+  });
+
+  it('gives the website the products, the mode and the last day', async () => {
+    vi.stubEnv('SHOP_MODE', 'reserve');
+    vi.stubEnv('SHOP_RESERVE_UNTIL', '2026-12-20');
+    const res = await request(appWith()).get('/api/shop?view=web');
+    expect(res.body.products).toHaveLength(3);
+    expect(res.body).toMatchObject({ mode: 'reserve', reserveUntil: '2026-12-20', reservationsOpen: true });
+    const late = await request(appWith(() => Date.parse('2026-12-21T09:00:00Z'))).get('/api/shop?view=web');
+    expect(late.body.reservationsOpen).toBe(false);
+  });
+
+  it('is today’s shop for everyone with the switch off', async () => {
+    vi.stubEnv('SHOP_MODE', '');
+    const app = appWith();
+    const plain = await request(app).get('/api/shop');
+    const web = await request(app).get('/api/shop?view=web');
+    expect(plain.body.products).toHaveLength(3);
+    expect(web.body).toEqual(plain.body);
+    expect(web.body.mode).toBeUndefined();
   });
 });

@@ -26,6 +26,24 @@ export interface OrderNotice {
   totalCents: number;
 }
 
+// KAN-68: a Christmas reservation, for the store's alert. The shopper gets no
+// email from us automatically: the alert's Reply-To is theirs, so the store
+// answers them by hand.
+export interface ReservationNotice {
+  number: string;
+  productName: string;
+  option: string | null;
+  quantity: number;
+  priceCents: number; // each
+  name: string;
+  email: string;
+  note: string | null;
+}
+
+export interface ReservationNotifier {
+  reservationMade(notice: ReservationNotice): Promise<void>;
+}
+
 export interface ShopNotifier {
   refunded(notice: RefundNotice): Promise<void>;
   storeAlert(subject: string, detail: string): Promise<void>;
@@ -41,5 +59,11 @@ export const logNotifier: ShopNotifier = {
   },
   async orderPlaced(n) {
     console.log(`[shop] new order ${n.number} (${n.status}): ${n.totalCents} cents, ${n.items.reduce((c, i) => c + i.quantity, 0)} items`);
+  },
+};
+
+export const logReservationNotifier: ReservationNotifier = {
+  async reservationMade(n) {
+    console.log(`[shop] new reservation ${n.number}: ${n.quantity} × ${n.productName}${n.option ? ` (${n.option})` : ''}`);
   },
 };

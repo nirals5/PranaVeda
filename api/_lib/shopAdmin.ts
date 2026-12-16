@@ -100,12 +100,10 @@ export function returnRequest(body: unknown): ReturnLine[] | null {
   return out;
 }
 
-export function registerAdminRoutes(app: Express, deps: { store: AdminStore; userOf?: UserOf }) {
-  const { store } = deps;
-  const userOf = deps.userOf ?? requireUser;
-
-  // The signed-in admin, or null after answering 401 / 403.
-  const admin = async (req: Request, res: Response) => {
+// The signed-in admin, or null after answering 401 / 403. Also used by the
+// reservations admin (KAN-68, shopReserve.ts).
+export function adminGuard(userOf: UserOf = requireUser) {
+  return async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const user = await userOf(req, res);
     if (!user) return null;
@@ -115,6 +113,11 @@ export function registerAdminRoutes(app: Express, deps: { store: AdminStore; use
     }
     return user;
   };
+}
+
+export function registerAdminRoutes(app: Express, deps: { store: AdminStore; userOf?: UserOf }) {
+  const { store } = deps;
+  const admin = adminGuard(deps.userOf);
   const failed = (res: Response, err: unknown) => {
     console.error('[shop admin] failed:', err instanceof Error ? err.message : err);
     if (!res.headersSent) res.status(503).json({ error: 'admin_unavailable' });
