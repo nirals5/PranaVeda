@@ -482,6 +482,7 @@ Until at least one product is live, the Shop tab keeps showing the embedded SkiD
 Until the company is formed and live payments are set up, `SHOP_MODE=reserve` lets shoppers on the website reserve products, for example for Christmas gifts. A reservation is a stated **intent to buy** at the price shown. Payment and delivery are arranged by email, off the site.
 
 - **The website's Shop tab** asks for `/api/shop?view=web`. In reserve mode that adds `mode`, `reserveUntil` and `reservationsOpen`. Each product's **Add to cart** becomes **Reserve**, which opens a form in the card: quantity, name, email, an optional gift note, and an "I intend to buy this item at this price" box the button waits on. The wording says what they're reserving and the total, that they won't be charged now, and that we'll email within 1 business day. There's no cart, checkout or Terms of sale / Shipping & returns links, and My orders hides for buyers with no orders. After the last day, Reserve is turned off.
+- **Live stock (KAN-70):** in reserve mode `/api/shop?view=web` reads the database on every request and is never cached (`Cache-Control: no-store`), so a reserved item shows as sold out for everyone straight away. After a reservation, or a "just been reserved by someone else" refusal, the Shop tab reads the list again.
 - **The apps** ask for plain `/api/shop`, which has no products in reserve mode, so their Shop tab stays hidden and no app release is needed.
 - **`POST /api/shop/reserve`** (`api/_lib/shopReserve.ts`) takes the stock and saves the reservation in one statement, numbered R-1001, R-1002 and so on (`shop_reservations`, migration 0023). Two shoppers can't both get the last unit, and open checkouts' holds are counted. The price comes from the database, never the browser. It's rate limited (5 a minute, 30 a day). A hidden field catches bots. `POST /api/shop/checkout` answers 403 `reserve_only`.
 - **The store's alert** goes to `SHOP_ALERT_EMAILS` through Cloudflare, with Reply-To set to the shopper, so replying reaches them. Shoppers get no automatic email. A failed email never undoes a reservation.
@@ -503,7 +504,7 @@ The Shop Library is the source of truth, like the Food and Practice Libraries. I
 - **To change stock or prices**, edit the workbook and import it again.
 - `npm run shop:seed [-- --out <dir>] [--upload]` built the first workbook from skido2.com's public store (`db/shop/seed-from-skido2.ts`), with photos converted to WebP (macOS only: it uses `sips` and `cwebp`). Every product starts hidden with stock 0, and a Review tab lists what needs checking. skido2.com's prices aren't reliable (some are $0, and some are rupees shown as dollars), so prices are set by hand (KAN-42). `--upload` puts the photos on R2, and waits on SkiD O2's permission (KAN-44). `shop-seed/` is git-ignored.
 
-`GET /api/shop` returns live categories, products, options and photos, with how many of each are available (stock minus what's held). It's cached for a minute. Three or fewer left counts as low stock.
+`GET /api/shop` returns live categories, products, options and photos, with how many of each are available (stock minus what's held). It's cached for a minute, except the website's `?view=web` in reserve mode, which is always live. Three or fewer left counts as low stock.
 
 #### Cart and checkout (KAN-40, KAN-49, KAN-50)
 

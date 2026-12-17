@@ -147,7 +147,10 @@ export async function loadShopRows(): Promise<ShopRows> {
 export function registerShopRoute(app: Express, load: () => Promise<ShopRows> = loadShopRows, now: () => number = Date.now) {
   let copy: { shop: PublicShop; at: number } | undefined;
   app.get('/api/shop', async (req, res) => {
-    if (!copy || now() - copy.at >= TTL_MS) {
+    // KAN-70: while reservations are on, the website reads stock as it is now
+    // and nothing caches it, so a reserved item shows as sold out at once.
+    const live = reserveMode() && req.query.view === 'web';
+    if (live || !copy || now() - copy.at >= TTL_MS) {
       try {
         copy = { shop: publicShop(await load()), at: now() };
       } catch (err) {
@@ -161,7 +164,7 @@ export function registerShopRoute(app: Express, load: () => Promise<ShopRows> = 
         copy = { ...copy, at: now() };
       }
     }
-    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=300');
+    res.setHeader('Cache-Control', live ? 'no-store' : 'public, max-age=60, s-maxage=60, stale-while-revalidate=300');
     // KAN-68: in reserve mode only the website (?view=web) gets the products,
     // with the mode and last day; the apps get none, so their Shop tab hides.
     if (!reserveMode()) return void res.json(copy.shop);

@@ -214,4 +214,69 @@ describe('GET /api/shop in reserve mode', () => {
     expect(web.body).toEqual(plain.body);
     expect(web.body.mode).toBeUndefined();
   });
+
+  // KAN-70: while reservations are on, the website must see stock as it is
+  // now, so a reserved item shows as sold out straight away.
+  describe('live stock for the website (KAN-70)', () => {
+    const liveApp = (load: () => Promise<ShopRows>) => {
+      let t = Date.parse('2026-12-16T18:00:00Z');
+      const app = express();
+      registerShopRoute(app, load, () => (t += 1000));
+      return app;
+    };
+
+    it('is never cached', async () => {
+      vi.stubEnv('SHOP_MODE', 'reserve');
+      const res = await request(liveApp(async () => rows())).get('/api/shop?view=web');
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toMatch(/no-store/);
+      expect(res.headers['cache-control']).not.toMatch(/public|max-age/);
+    });
+
+    it('reads the database on every request, so a reservation shows at once', async () => {
+      vi.stubEnv('SHOP_MODE', 'reserve');
+      let leo = 1;
+      const load = vi.fn(async () => {
+        const r = rows();
+        r.variants = r.variants.map((v) => (v.sku === 'LEO' ? { ...v, stockOnHand: leo } : v));
+        return r;
+      });
+      const app = liveApp(load);
+      const before = await request(app).get('/api/shop?view=web');
+      expect(before.body.products.find((p: { id: string }) => p.id === 'leo-bag').stock).not.toBe('out');
+      leo = 0;
+      const after = await request(app).get('/api/shop?view=web');
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(after.body.products.find((p: { id: string }) => p.id === 'leo-bag').stock).toBe('out');
+    });
+
+    it('falls back to the last good copy when the database fails, or 503 with none', async () => {
+      vi.stubEnv('SHOP_MODE', 'reserve');
+      let fail = false;
+      const app = liveApp(async () => {
+        if (fail) throw new Error('database down');
+        return rows();
+      });
+      await request(app).get('/api/shop?view=web');
+      fail = true;
+      const old = await request(app).get('/api/shop?view=web');
+      expect(old.status).toBe(200);
+      expect(old.body.products).toHaveLength(3);
+      expect(old.headers['cache-control']).toMatch(/no-store/);
+
+      const empty = await request(
+        liveApp(async () => {
+          throw new Error('database down');
+        })
+      ).get('/api/shop?view=web');
+      expect(empty.status).toBe(503);
+    });
+
+    it('keeps the short cache for the apps’ plain request', async () => {
+      vi.stubEnv('SHOP_MODE', 'reserve');
+      const res = await request(liveApp(async () => rows())).get('/api/shop');
+      expect(res.headers['cache-control']).toMatch(/public/);
+      expect(res.headers['cache-control']).toMatch(/max-age=\d+/);
+    });
+  });
 });
