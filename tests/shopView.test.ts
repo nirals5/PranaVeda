@@ -456,6 +456,57 @@ describe('Shop tab in reserve mode', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/just been reserved by someone else/);
   });
 
+  // KAN-70: after reserving, the list is read again (uncached) so the item
+  // shows its new stock straight away.
+  describe('fresh stock after reserving (KAN-70)', () => {
+    const leoOut = () => {
+      const s = reserveShop();
+      s.products = s.products.map((p) => (p.id === 'leo-bag' ? { ...p, stock: 'out', variants: p.variants.map((v) => ({ ...v, stock: 'out' })) } : p));
+      return s;
+    };
+    let reads: (RequestInit | undefined)[];
+    const stubFetch = (reply: () => Response) => {
+      reads = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string, init?: RequestInit) => {
+          if (url === '/api/shop/reserve') return Promise.resolve(reply());
+          reads.push(init);
+          return Promise.resolve(new Response(JSON.stringify(reads.length === 1 ? reserveShop() : leoOut())));
+        })
+      );
+    };
+    const reserveLeo = async () => {
+      await showReserve();
+      fireEvent.click(card('Leo'));
+      fireEvent.click(screen.getByRole('button', { name: 'Reserve' }));
+      const form = screen.getByRole('form', { name: /Reserve Leo/ });
+      fill(form);
+      fireEvent.click(within(form).getByRole('checkbox', { name: /I intend to buy/ }));
+      fireEvent.click(within(form).getByRole('button', { name: 'Reserve to buy' }));
+    };
+
+    it('reads the list again and shows the reserved item as out of stock', async () => {
+      stubFetch(() => new Response(JSON.stringify({ reservation: { number: 'R-1001', productName: 'Leo – Block Style Yoga Bag', option: null, quantity: 1, priceCents: 5500, totalCents: 5500 } })));
+      await reserveLeo();
+      expect(await screen.findByText(/Reservation R-1001/)).toBeTruthy();
+      await waitFor(() => expect(reads).toHaveLength(2));
+      expect(reads[1]).toMatchObject({ cache: 'no-store' });
+      await waitFor(() => expect(within(card('Leo')).getByText('Out of stock')).toBeTruthy());
+      expect(screen.getByText(/Reservation R-1001/)).toBeTruthy();
+    });
+
+    it('reads the list again after a sold-out refusal and keeps the message', async () => {
+      stubFetch(() => new Response(JSON.stringify({ error: 'sold_out' }), { status: 409 }));
+      await reserveLeo();
+      await waitFor(() => expect(reads).toHaveLength(2));
+      expect(reads[1]).toMatchObject({ cache: 'no-store' });
+      await waitFor(() => expect(within(card('Leo')).getByText('Out of stock')).toBeTruthy());
+      expect(screen.getByRole('alert').textContent).toMatch(/just been reserved by someone else/);
+      expect((screen.getByRole('button', { name: 'Reserve' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+  });
+
   it('turns Reserve off after the last day', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(reserveShop(false))))));
     await showReserve();

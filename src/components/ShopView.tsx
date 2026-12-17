@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ExternalLink, Minus, Plus, ShoppingBag, X } from 'lucide-react';
 import type { PublicProduct, PublicShop, PublicVariant, WebShop } from '../../api/_lib/shop';
@@ -60,7 +60,17 @@ const reserveProblem: Record<string, string> = {
   rate_limited: 'Too many tries just now. Please wait a minute and try again.',
 };
 
-function ReserveForm({ product, variant, onReserved }: { product: PublicProduct; variant: PublicVariant; onReserved: (r: Reserved) => void }) {
+function ReserveForm({
+  product,
+  variant,
+  onReserved,
+  onSoldOut,
+}: {
+  product: PublicProduct;
+  variant: PublicVariant;
+  onReserved: (r: Reserved) => void;
+  onSoldOut: (message: string) => void;
+}) {
   const [quantity, setQuantity] = useState(1);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -87,6 +97,7 @@ function ReserveForm({ product, variant, onReserved }: { product: PublicProduct;
       });
       const body = (await res.json().catch(() => ({}))) as { reservation?: Reserved; error?: string };
       if (res.ok && body.reservation) return onReserved({ ...body.reservation, email: email.trim() });
+      if (body.error === 'sold_out') onSoldOut(reserveProblem.sold_out);
       setProblem(reserveProblem[body.error ?? ''] ?? 'Your reservation couldn’t be sent just now. Please try again in a moment.');
     } catch {
       setProblem('Your reservation couldn’t be sent just now. Please try again in a moment.');
@@ -171,7 +182,8 @@ interface CardProps {
   onToggle: () => void;
   onAddToCart?: (product: PublicProduct, variant: PublicVariant) => void;
   // KAN-68: Reserve in place of Add to cart; off after the last day.
-  reserve?: { open: boolean; onReserved: (r: Reserved) => void };
+  // KAN-70: both callbacks re-read the list, so stock is current.
+  reserve?: { open: boolean; onReserved: (r: Reserved) => void; onSoldOut: () => void };
 }
 
 function ProductCard({ product, open, onToggle, onAddToCart, reserve }: CardProps) {
@@ -182,6 +194,8 @@ function ProductCard({ product, open, onToggle, onAddToCart, reserve }: CardProp
   const [first] = product.images;
   const [reserving, setReserving] = useState(false);
   const [reserved, setReserved] = useState<Reserved | null>(null);
+  // Kept here so it stays on screen when the form closes because the item sold out.
+  const [soldOut, setSoldOut] = useState<string | null>(null);
 
   return (
     <div className={`bg-white/60 backdrop-blur-lg border border-white/80 rounded-[24px] shadow-[0_12px_32px_rgba(138,121,165,0.12)] overflow-hidden ${open ? 'col-span-2 lg:col-span-3 xl:col-span-4' : ''}`}>
@@ -263,6 +277,10 @@ function ProductCard({ product, open, onToggle, onAddToCart, reserve }: CardProp
                       setReserved(r);
                       reserve.onReserved(r);
                     }}
+                    onSoldOut={(message) => {
+                      setSoldOut(message);
+                      reserve.onSoldOut();
+                    }}
                   />
                 ) : (
                   <div className="space-y-2">
@@ -273,6 +291,11 @@ function ProductCard({ product, open, onToggle, onAddToCart, reserve }: CardProp
                     >
                       Reserve
                     </button>
+                    {soldOut && (
+                      <p role="alert" className="text-[13.5px] font-sans font-semibold text-[#7E4F41]">
+                        {soldOut}
+                      </p>
+                    )}
                     {!reserve.open && <p className="text-[12.5px] font-sans text-stone-500">Reservations have closed.</p>}
                   </div>
                 ))}
@@ -505,19 +528,26 @@ export default function ShopView({ cart, onAddToCart, orderSession, startWithCar
   const [category, setCategory] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
-  useEffect(() => {
-    let live = true;
-    fetch('/api/shop?view=web')
+  // KAN-70: `fresh` re-reads the list past any cache after a reservation or a
+  // sold-out refusal; if that fails, the list already shown stays.
+  const mounted = useRef(true);
+  const loadShop = useCallback((fresh = false) => {
+    fetch('/api/shop?view=web', fresh ? { cache: 'no-store' } : undefined)
       .then((res) => {
         if (!res.ok) throw new Error(`shop ${res.status}`);
         return res.json() as Promise<WebShop>;
       })
-      .then((data) => live && setShop(data))
-      .catch(() => live && setFailed(true));
-    return () => {
-      live = false;
-    };
+      .then((data) => mounted.current && setShop(data))
+      .catch(() => mounted.current && !fresh && setFailed(true));
   }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    loadShop();
+    return () => {
+      mounted.current = false;
+    };
+  }, [loadShop]);
 
   if (shop && shop.products.length === 0) return <EmbeddedStore />;
 
@@ -526,7 +556,14 @@ export default function ShopView({ cart, onAddToCart, orderSession, startWithCar
   const reservationsOpen = shop?.reservationsOpen !== false;
   const lastDay = shop?.reserveUntil ? new Date(`${shop.reserveUntil}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : null;
   const reserve = reserveMode
-    ? { open: reservationsOpen, onReserved: (r: Reserved) => setAnnounce(`Reserved ${r.productName}. Your reservation number is ${r.number}.`) }
+    ? {
+        open: reservationsOpen,
+        onReserved: (r: Reserved) => {
+          setAnnounce(`Reserved ${r.productName}. Your reservation number is ${r.number}.`);
+          loadShop(true);
+        },
+        onSoldOut: () => loadShop(true),
+      }
     : undefined;
   const showCart = !!cart && !reserveMode;
 
