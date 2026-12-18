@@ -86,8 +86,8 @@ describe('the Stripe session', () => {
     expect(p.client_reference_id).toBe('chk_1');
     expect(p.metadata).toEqual({ checkout: 'chk_1' });
     expect(p.expires_at).toBe(Math.floor(new Date('2026-12-02T10:30:00Z').getTime() / 1000));
-    expect(p.success_url).toBe('https://pranaveda.app/?shop_order={CHECKOUT_SESSION_ID}');
-    expect(p.cancel_url).toBe('https://pranaveda.app/?shop=cart');
+    expect(p.success_url).toBe('https://pranaveda.app/shop?shop_order={CHECKOUT_SESSION_ID}');
+    expect(p.cancel_url).toBe('https://pranaveda.app/shop?shop=cart');
   });
 
   it('sends the iPhone app’s buyer back through the app’s return page (KAN-56)', () => {
@@ -340,7 +340,7 @@ describe('checkout from the iPhone app (KAN-56)', () => {
     const { app, stripe } = appWith();
     const res = await request(app).post('/api/shop/checkout').send({ client: 'web', lines: [{ sku: 'PV-1', quantity: 1 }] });
     expect(res.body).toEqual({ url: 'https://checkout.stripe.com/c/pay/cs_test_1' });
-    expect((stripe.createSession.mock.calls[0][0] as Stripe.Checkout.SessionCreateParams).success_url).toMatch(/\/\?shop_order=/);
+    expect((stripe.createSession.mock.calls[0][0] as Stripe.Checkout.SessionCreateParams).success_url).toMatch(/\/shop\?shop_order=/);
   });
 });
 

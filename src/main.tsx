@@ -1,13 +1,19 @@
-import {StrictMode} from 'react';
+import {StrictMode, Suspense, lazy} from 'react';
 import {createRoot} from 'react-dom/client';
-import App from './App.tsx';
 import AlexaLinkRoute from './components/AlexaLinkRoute.tsx';
 import AdminOrders from './components/AdminOrders.tsx';
 import AppleSignIn from './components/AppleSignIn.tsx';
+import ComingSoon from './components/ComingSoon.tsx';
 import GoogleSignIn from './components/GoogleSignIn.tsx';
+import ShopPage from './components/ShopPage.tsx';
 import { useAuth } from './hooks/useAuth';
 import { APPLE_SERVICES_ID } from './lib/auth';
+import { pageFor, previewUnlocked, withoutPreviewParam } from './lib/sitePreview';
 import './index.css';
+
+// The full app is only downloaded when it's shown, so coming soon and the
+// Shop page stay light.
+const App = lazy(() => import('./App.tsx'));
 
 // /admin/orders (KAN-52): the shop's orders, on their own page with sign-in.
 function AdminOrdersRoute() {
@@ -25,10 +31,30 @@ function AdminOrdersRoute() {
   );
 }
 
-const path = window.location.pathname.replace(/\/$/, '');
+let storage: Storage | null = null;
+try {
+  storage = window.localStorage;
+} catch {}
+const unlocked = previewUnlocked(import.meta.env.VITE_APP_PREVIEW_CODE, window.location.search, storage);
+const cleaned = withoutPreviewParam(window.location.href);
+if (cleaned !== null) window.history.replaceState(null, '', cleaned);
+
+const page = pageFor(window.location.pathname, window.location.search, unlocked);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {path === '/link/alexa' ? <AlexaLinkRoute /> : path === '/admin/orders' ? <AdminOrdersRoute /> : <App />}
+    {page === 'alexa-link' ? (
+      <AlexaLinkRoute />
+    ) : page === 'admin-orders' ? (
+      <AdminOrdersRoute />
+    ) : page === 'shop' ? (
+      <ShopPage />
+    ) : page === 'coming-soon' ? (
+      <ComingSoon />
+    ) : (
+      <Suspense fallback={null}>
+        <App />
+      </Suspense>
+    )}
   </StrictMode>,
 );

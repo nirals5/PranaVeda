@@ -181,8 +181,8 @@ export function checkoutSessionParams(
     expires_at: Math.floor(opts.expiresAt.getTime() / 1000),
     // The iPhone app's buyer comes back through a page that hands over to
     // the app (KAN-56); Stripe only returns to web addresses.
-    success_url: opts.app ? `${opts.origin}/api/shop/app-return?session={CHECKOUT_SESSION_ID}` : `${opts.origin}/?shop_order={CHECKOUT_SESSION_ID}`,
-    cancel_url: opts.app ? `${opts.origin}/api/shop/app-return?cancel=1` : `${opts.origin}/?shop=cart`,
+    success_url: opts.app ? `${opts.origin}/api/shop/app-return?session={CHECKOUT_SESSION_ID}` : `${opts.origin}/shop?shop_order={CHECKOUT_SESSION_ID}`,
+    cancel_url: opts.app ? `${opts.origin}/api/shop/app-return?cancel=1` : `${opts.origin}/shop?shop=cart`,
   };
   if (opts.email) params.customer_email = opts.email;
   return params;
