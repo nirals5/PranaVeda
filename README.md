@@ -29,6 +29,23 @@ GitHub Actions runs these checks on every pull request (`.github/workflows/`): t
 
 The site lives at `https://pranaveda.app`. The old Vercel addresses, `pranaveda-five.vercel.app` and `v0-pranaveda.vercel.app`, send every path to the same path there with a permanent (308) redirect, set in `vercel.json` by host so preview links are untouched (KAN-30). Anything saved in a browser on an old address (a guest's profile, practice log, saved rituals) stays with that address and doesn't move across.
 
+## Main navigation (KAN-71, planned, not built yet)
+
+The website's top navigation is being cut down to three items ([KAN-71](https://tanvirsha.atlassian.net/browse/KAN-71)). Until that ships, the site still has the six tabs described below. The iPhone and Android apps keep their own tabs.
+
+| Who | Main nav |
+|---|---|
+| New visitor (never signed in on this browser) | Ask Amrita · Shop · **Sign up** |
+| Returning visitor (signed in here before, now signed out) | Ask Amrita · Shop · **Sign in** |
+| Signed in | Ask Amrita · Shop · profile button |
+
+- **Dosha Profile** leaves the nav and becomes a section of **Profile**, shown only once the person has completed their Dosha Assessment with Amrita (a constitution on file). Without one, Ask Amrita offers the assessment, as the home screen already does.
+- **Recovery & Trends** is hidden: it shows placeholder data. A progress dashboard will later live under Profile, not in the main nav. Until then the practice streak and the "From your devices" trends card (both only shown there today) aren't visible on the website.
+- **Flows** and **Explore** are hidden from the nav. Their screens stay in the code so they can come back.
+- **Amrita** stops pointing people to the website's Explore tab (see [Explore](#explore-g3)).
+- **Sign up / Sign in** need accounts switched on in production (`VITE_ACCOUNTS_ENABLED`, off today; see [Accounts and sync](#accounts-and-sync-optional-off-by-default)). Google sign-in creates the account on first use, so both labels start the same flow; "returning" is a mark kept in the browser after a first sign-in, and kept through sign-out.
+- **Tests:** the test cases are listed on KAN-71; the automated ones go in `tests/tabBar.test.ts`.
+
 ## Features: practice calendar, connectors, wearables, and location
 
 Everything below lives under the profile button at the right end of the top navigation: **Profile → Connectors**. The Profile header shows the name and constitution Amrita has learned, or "Guest". Where accounts are switched on it also holds sign-in (see [Accounts and sync](#accounts-and-sync-optional-off-by-default)); the connectors below work the same signed in or out.
