@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import TabBar, { ProfileButton, type TabView } from './components/TabBar';
+import TabBar, { type TabView } from './components/TabBar';
+import SignInView from './components/SignInView';
+import { accountLink, doshaAssessmentComplete, hasSignedInBefore, markSignedInBefore } from './lib/nav';
 import { Sparkles, Mic, ArrowRight, HelpCircle, Flame, Wind, Droplet, Star, Play, RotateCcw, CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 import PranaBackground from './components/PranaBackground';
 import Logo from './components/Logo';
@@ -10,14 +12,11 @@ import CoachingDashboard from './components/CoachingDashboard';
 import { browserSend, usage } from './lib/usage';
 import AmritaChat from './components/AmritaChat';
 import DoshaProfileView from './components/DoshaProfileView';
-import ExploreView from './components/ExploreView';
-import FlowsView from './components/FlowsView';
 import ShopView from './components/ShopView';
 import { useAmritaChat } from './hooks/useAmritaChat';
 import { Experience, RecommendationResult, SavedPractice, WellnessProfile } from './types';
-import { saveAccountExperience } from './lib/auth';
+import { ACCOUNTS_ENABLED, saveAccountExperience } from './lib/auth';
 import { timeOfDay } from './lib/greeting';
-import RecoveryTrends from './components/RecoveryTrends';
 import ProfileView from './components/ProfileView';
 import { useAuth } from './hooks/useAuth';
 import { useAlexaLink } from './hooks/useAlexaLink';
@@ -48,7 +47,7 @@ export default function App() {
       return { order: null, cart: false };
     }
   });
-  const [currentView, setCurrentView] = useState<'coach' | 'dosha' | 'recovery' | 'flows' | 'explore' | 'shop' | 'profile'>(() =>
+  const [currentView, setCurrentView] = useState<TabView>(() =>
     shopReturn.order || shopReturn.cart ? 'shop' : 'coach'
   );
   useEffect(() => {
@@ -103,6 +102,20 @@ export default function App() {
   // Optional sign-in. Held here so it survives moving between screens; inert
   // (no requests, always "guest") where accounts are switched off.
   const auth = useAuth();
+  // KAN-71: Sign up, Sign in or Profile in the main nav. A first sign-in is
+  // remembered on this browser, so after signing out it reads "Sign in".
+  const [returning, setReturning] = useState(hasSignedInBefore);
+  useEffect(() => {
+    if (auth.status !== 'user') return;
+    markSignedInBefore();
+    setReturning(true);
+  }, [auth.status]);
+  const account = accountLink({ accountsEnabled: ACCOUNTS_ENABLED, status: auth.status, returning });
+  // Signing in from Sign up / Sign in lands on Profile; the account view is
+  // only for signed-out visitors.
+  useEffect(() => {
+    if (currentView === 'account' && account === 'profile') setCurrentView('profile');
+  }, [currentView, account]);
   // Usage counts (KAN-32): once per visit, after the session check, so a
   // signed-in visit counts as one; sent as the tab is hidden and every few minutes.
   useEffect(() => usage.setSignedIn(auth.status === 'user'), [auth.status]);
@@ -276,16 +289,15 @@ export default function App() {
 
       {/* 2. Brand Header Panel */}
       <header className="w-full max-w-7xl mx-auto px-5 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 z-10 relative">
-        {/* On a phone the profile button sits beside the logo (KAN-43). */}
         <div className="relative w-full sm:w-auto flex justify-center">
           <button onClick={() => { setCurrentResult(null); setCurrentView('coach'); setShowHome(true); }} className="cursor-pointer" aria-label="Go to home">
             <Logo size="md" />
           </button>
-          <ProfileButton current={currentView} onSelect={selectView} className="flex sm:hidden absolute right-0 top-1/2 -translate-y-1/2 bg-white/40 border border-white/60" />
         </div>
 
         <TabBar
           current={currentView}
+          account={account}
           onSelect={selectView}
           amritaHint={showAmritaHint}
           onAmritaHover={(over) => (over ? handleAmritaMouseEnter() : handleAmritaMouseLeave())}
@@ -295,67 +307,6 @@ export default function App() {
       {/* 3. Main Central App Area */}
       <main className={`flex-1 flex flex-col items-center justify-center w-full mx-auto relative ${currentView === 'shop' ? '' : 'max-w-7xl z-10'}`}>
         <AnimatePresence mode="wait">
-
-          {/* DOSHA PROFILE SCREEN */}
-          {currentView === 'dosha' && (
-            <motion.div
-              key="dosha-profile"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              className="w-full"
-            >
-              <DoshaProfileView
-                profile={profile}
-                onStartDiscovery={() =>
-                  handleConsultCoach(
-                    profile.prakriti
-                      ? "I'd like to revisit my dosha profile with you"
-                      : 'Help me discover my dosha profile'
-                  )
-                }
-              />
-            </motion.div>
-          )}
-
-          {/* RECOVERY DASHBOARD SCREEN */}
-          {currentView === 'recovery' && (
-            <motion.div
-              key="recovery-dashboard"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              className="w-full"
-            >
-              <RecoveryTrends showNotification={showToast} streak={streak} healthDays={health.days} practiceLog={practiceLog} />
-            </motion.div>
-          )}
- 
-          {/* FLOWS SCREEN (follow-along videos) */}
-          {currentView === 'flows' && (
-            <motion.div
-              key="flows"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              className="w-full"
-            >
-              <FlowsView />
-            </motion.div>
-          )}
-
-          {/* EXPLORE SCREEN (advanced poses Amrita never suggests) */}
-          {currentView === 'explore' && (
-            <motion.div
-              key="explore"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              className="w-full"
-            >
-              <ExploreView conditions={profile.conditions} />
-            </motion.div>
-          )}
 
           {/* SHOP SCREEN (the SkiD O2 store, in place) */}
           {currentView === 'shop' && (
@@ -367,6 +318,19 @@ export default function App() {
               className="w-full"
             >
               <ShopView cart={cart} orderSession={shopReturn.order} startWithCartOpen={shopReturn.cart} />
+            </motion.div>
+          )}
+
+          {/* SIGN UP / SIGN IN (KAN-71) */}
+          {currentView === 'account' && account !== 'profile' && (
+            <motion.div
+              key="account"
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -15 }}
+              className="w-full"
+            >
+              <SignInView mode={account} signIn={auth.signIn} />
             </motion.div>
           )}
 
@@ -403,6 +367,16 @@ export default function App() {
                   setShowHome(true);
                 }}
                 onOpenShop={() => setCurrentView('shop')}
+                dosha={
+                  // KAN-71: the Dosha Profile, once Amrita has completed the assessment.
+                  doshaAssessmentComplete(profile) ? (
+                    <DoshaProfileView
+                      embedded
+                      profile={profile}
+                      onStartDiscovery={() => handleConsultCoach("I'd like to revisit my dosha profile with you")}
+                    />
+                  ) : null
+                }
               />
             </motion.div>
           )}
