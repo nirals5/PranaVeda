@@ -8,6 +8,8 @@ import type { DoshaGuideEntry, DoshaName } from '../../api/_lib/doshaGuide';
 interface DoshaProfileViewProps {
   profile: WellnessProfile;
   onStartDiscovery: () => void;
+  // Inside Profile (KAN-71): no page width or padding of its own.
+  embedded?: boolean;
 }
 
 // The balancing reference text is shared with the native apps (served to them
@@ -57,7 +59,7 @@ function Section({ icon: Icon, title, children }: { icon: typeof Wind; title: st
   );
 }
 
-export default function DoshaProfileView({ profile, onStartDiscovery }: DoshaProfileViewProps) {
+export default function DoshaProfileView({ profile, onStartDiscovery, embedded = false }: DoshaProfileViewProps) {
   const dosha = profile.doshaProfile;
 
   // No assessment yet (or an older partial one): invite the discovery.
@@ -93,7 +95,7 @@ export default function DoshaProfileView({ profile, onStartDiscovery }: DoshaPro
   const secondaryRef = dosha.secondary ? BALANCING[dosha.secondary] : undefined;
 
   return (
-    <div className="w-full max-w-5xl mx-auto px-5 sm:px-6 pb-12 space-y-6">
+    <div className={embedded ? 'w-full space-y-6' : 'w-full max-w-5xl mx-auto px-5 sm:px-6 pb-12 space-y-6'}>
       {/* Header card */}
       <motion.div
         initial={{ opacity: 0, y: 15 }}

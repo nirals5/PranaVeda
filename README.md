@@ -29,26 +29,26 @@ GitHub Actions runs these checks on every pull request (`.github/workflows/`): t
 
 The site lives at `https://pranaveda.app`. The old Vercel addresses, `pranaveda-five.vercel.app` and `v0-pranaveda.vercel.app`, send every path to the same path there with a permanent (308) redirect, set in `vercel.json` by host so preview links are untouched (KAN-30). Anything saved in a browser on an old address (a guest's profile, practice log, saved rituals) stays with that address and doesn't move across.
 
-## Main navigation (KAN-71, planned, not built yet)
+## Main navigation (KAN-71)
 
-The website's top navigation is being cut down to three items ([KAN-71](https://tanvirsha.atlassian.net/browse/KAN-71)). Until that ships, the site still has the six tabs described below. The iPhone and Android apps keep their own tabs.
+The website's top navigation has three items ([KAN-71](https://tanvirsha.atlassian.net/browse/KAN-71), epic [KAN-72](https://tanvirsha.atlassian.net/browse/KAN-72)). The iPhone and Android apps keep their own tabs for now.
 
 | Who | Main nav |
 |---|---|
 | New visitor (never signed in on this browser) | Ask Amrita · Shop · **Sign up** |
 | Returning visitor (signed in here before, now signed out) | Ask Amrita · Shop · **Sign in** |
-| Signed in | Ask Amrita · Shop · profile button |
+| Signed in | Ask Amrita · Shop · **Profile** |
+| Accounts switched off (`VITE_ACCOUNTS_ENABLED` unset) | Ask Amrita · Shop · **Profile**, so guests keep their connectors and practice calendar |
 
-- **Dosha Profile** leaves the nav and becomes a section of **Profile**, shown only once the person has completed their Dosha Assessment with Amrita (a constitution on file). Without one, Ask Amrita offers the assessment, as the home screen already does.
-- **Recovery & Trends** is hidden: it shows placeholder data. A progress dashboard will later live under Profile, not in the main nav. Until then the practice streak and the "From your devices" trends card (both only shown there today) aren't visible on the website.
-- **Flows** and **Explore** are hidden from the nav. Their screens stay in the code so they can come back.
-- **Amrita** stops pointing people to the website's Explore tab (see [Explore](#explore-g3)).
-- **Sign up / Sign in** need accounts switched on in production (`VITE_ACCOUNTS_ENABLED`, off today; see [Accounts and sync](#accounts-and-sync-optional-off-by-default)). Google sign-in creates the account on first use, so both labels start the same flow; "returning" is a mark kept in the browser after a first sign-in, and kept through sign-out.
-- **Tests:** the test cases are listed on KAN-71; the automated ones go in `tests/tabBar.test.ts`.
+- **Sign up / Sign in** open a small account page (`src/components/SignInView.tsx`) with Google (and Apple once configured). Google creates the account on first use, so both run the same flow; only the words differ. Once signed in, the page moves on to Profile. "Returning" is `pranaveda_signed_in_before` in the browser, set on a first sign-in and kept through sign-out (`src/lib/nav.ts`).
+- **Dosha Profile** is a section of Profile, shown only once Amrita has completed the Dosha Assessment with high confidence (`doshaProfile.confidence === 'high'`). Without one, Ask Amrita offers the assessment from the home screen.
+- **Hidden:** Recovery & Trends (placeholder data), Flows and Explore. Their components stay in `src/components/` so they can come back. Until a progress dashboard arrives under Profile, the streak and the "From your devices" trends card (both only shown in Recovery & Trends) aren't on the website.
+- **Amrita** no longer points anyone to an Explore tab or Library → Explore for the explore-only poses; she says they're best learned with a teacher and offers a catalog pose that prepares for one.
+- **Tests:** `tests/tabBar.test.ts` (each nav state) and `tests/mainNav.test.ts` (which account item, the returning mark, what counts as a completed assessment); the prompt check is in `tests/catalogFromDb.test.ts`.
 
 ## Features: practice calendar, connectors, wearables, and location
 
-Everything below lives under the profile button at the right end of the top navigation: **Profile → Connectors**. The Profile header shows the name and constitution Amrita has learned, or "Guest". Where accounts are switched on it also holds sign-in (see [Accounts and sync](#accounts-and-sync-optional-off-by-default)); the connectors below work the same signed in or out.
+Everything below lives under **Profile → Connectors** (Profile is in the top navigation once signed in, or always where accounts are off; see [Main navigation](#main-navigation-kan-71)). The Profile header shows the name and constitution Amrita has learned, or "Guest". Where accounts are switched on it also holds sign-in (see [Accounts and sync](#accounts-and-sync-optional-off-by-default)); the connectors below work the same signed in or out.
 
 | Connector | Status | What it does |
 |---|---|---|
@@ -64,7 +64,7 @@ New connectors are one entry each in the `CONNECTORS` array in `src/components/P
 - **What is logged:** a practice is saved when the guided yoga flow reaches its end, or when the breathwork timer finishes its cycles. Each entry holds a timestamp, the user's local calendar date, kind, title, duration, and a snapshot of the ritual.
 - **How do you feel now?** When a practice finishes, the website, iPhone and Android apps ask one optional question: More settled, About the same or Less settled. The answer is saved on that log entry as `feeling` and used by H11 below. It can be changed with another tap, or skipped.
 - **Calendar view:** a month grid with a day panel. Rituals show as a filled dot and breathwork as a hollow ring. "Open ritual" reopens the full practice. Arrow keys move between days, including across months.
-- **Streak:** consecutive days with at least one practice. It stays alive through today until the day ends. The same number appears in Recovery & Trends.
+- **Streak:** consecutive days with at least one practice. It stays alive through today until the day ends. The same number appears in Recovery & Trends, which is hidden on the website for now (KAN-71).
 
 Things to know:
 
@@ -178,8 +178,8 @@ Practices marked `where_shown = explore_only` in the Practice Library (Headstand
 - **The caveat first:** each pose page opens with "At your own risk": Amrita won't suggest it, it is best learned with a teacher, and it is for experienced practitioners only.
 - **Not for you:** when a condition on the profile matches one to avoid (by code, label and everyday words, as the server matches), the tile and page say so. The website's check is `exploreNotFor` in `api/_lib/explore.ts`; the apps carry the same rule in Swift and Kotlin.
 - **Never practised in the app:** no guided practice, voice or logging. There are no photographs yet, so a placeholder shows.
-- **Amrita:** her prompt names these poses as explore-only. If asked for one, she points to the website's Explore tab or Library → Explore in the apps and offers a catalog pose that prepares for it. She never puts one in a card.
-- **Website:** an Explore tab in the header. Each card opens in place; nothing is fetched beyond `/api/catalog`.
+- **Amrita:** her prompt names these poses as explore-only. If asked for one, she says it's best learned with a teacher, doesn't point anywhere in PranaVeda (KAN-71), and offers a catalog pose that prepares for it. She never puts one in a card.
+- **Website:** an Explore tab, hidden from the header since KAN-71 (`src/components/ExploreView.tsx` is kept). Each card opens in place; nothing is fetched beyond `/api/catalog`.
 
 ### Alexa skill
 
@@ -270,7 +270,7 @@ Where the readings go:
 
 - **Live in practice:** heart rate shows on the yoga timer and the breathwork timer. When a practice finishes, its start-to-finish heart rate is saved with the log entry, shown in a toast, and listed on that day in the practice calendar.
 - **Amrita:** each chat message carries a short summary: live heart rate, the last practice's heart rate, and resting heart rate, HRV, and sleep against the user's own recent average. Amrita is told to lean gentle when readings are worse than usual, never diagnose, and not recite numbers unless asked.
-- **Trends:** a "From your devices" card at the top of Recovery & Trends charts resting heart rate, HRV, sleep, and heart-rate change per practice. It appears only once there is data. The rest of Recovery & Trends is still sample data.
+- **Trends:** a "From your devices" card at the top of Recovery & Trends charts resting heart rate, HRV, sleep, and heart-rate change per practice. It appears only once there is data. The rest of Recovery & Trends is still sample data, and the tab is hidden on the website since KAN-71.
 
 Limits:
 
