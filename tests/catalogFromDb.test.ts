@@ -228,6 +228,10 @@ describe('catalog from the practices tables', () => {
       },
     ]);
     expect(catalogPromptSummary(catalog)).toContain('## Explore only (G3: NEVER recommend, guide or put in a card)\nHeadstand.');
+    // KAN-71: the website's Explore tab is hidden, so Amrita doesn't send anyone to it.
+    expect(catalogPromptSummary(catalog)).not.toMatch(/Explore tab|Library → Explore/);
+    // The apps still have it.
+    expect(catalogPromptSummary(catalog, true)).toContain('Library → Explore');
     expect(publicCatalog('https://x', catalog).explore).toHaveLength(1);
     expect(BUILT_IN_CATALOG.explore).toEqual([]);
     expect(catalogPromptSummary(BUILT_IN_CATALOG)).not.toContain('Explore only');

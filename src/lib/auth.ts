@@ -1,4 +1,5 @@
 import { GOOGLE_CLIENT_ID } from '../hooks/googleAuth';
+import { forgetSignedInBefore } from './nav';
 
 // Accounts are optional and off by default: the app is fully usable signed
 // out. Sign-in appears only where VITE_ACCOUNTS_ENABLED is "true" and a Google
@@ -101,6 +102,7 @@ export async function deleteAccount(): Promise<void> {
   const response = await fetch('/api/me', json('DELETE', { confirm: true }));
   if (response.status !== 204) throw new Error('Your account could not be deleted just now. Please try again.');
   setSessionHint(false);
+  forgetSignedInBefore();
 }
 
 // For requests that may carry a session. An expired access token (after 15

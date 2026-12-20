@@ -40,6 +40,8 @@ interface ProfileViewProps {
   onOpenShop: () => void;
   // Resolves false when it could not be saved (signed in and offline, say).
   onExperienceChange: (experience: Experience | null) => Promise<boolean>;
+  // KAN-71: the Dosha Profile, shown here once the assessment is complete.
+  dosha?: React.ReactNode;
 }
 
 const EXPERIENCE_CHOICES: { value: Experience | null; label: string }[] = [
@@ -90,7 +92,7 @@ const CONNECTORS: {
   },
 ];
 
-export default function ProfileView({ profile, auth, practiceLog, streak, calendar, notifications, push, alexaLink, heart, health, place, connectionsSync, onOpenRitual, onStartPractice, onOpenShop, onExperienceChange }: ProfileViewProps) {
+export default function ProfileView({ profile, auth, practiceLog, streak, calendar, notifications, push, alexaLink, heart, health, place, connectionsSync, onOpenRitual, onStartPractice, onOpenShop, onExperienceChange, dosha }: ProfileViewProps) {
   const [section, setSection] = useState<'connectors' | 'calendar' | 'wearables' | 'location'>('connectors');
   const [savingExperience, setSavingExperience] = useState(false);
   const [experienceNotice, setExperienceNotice] = useState<string | null>(null);
@@ -290,6 +292,8 @@ export default function ProfileView({ profile, auth, practiceLog, streak, calend
           </div>
         )}
       </section>
+
+      {dosha}
 
       {/* Signed in: their shop orders (KAN-54). */}
       <MyOrders auth={auth} onOpenShop={onOpenShop} />
