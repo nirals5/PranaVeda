@@ -173,3 +173,78 @@ describe('stock between imports', () => {
     expect(nextStock({ sheetStock: 10, stockOnHand: 7 }, 5)).toBe(5);
   });
 });
+
+// KAN-73: feature bullets show as plain round bullets (•) on every product,
+// whatever emoji the sheet used.
+describe('product description bullets', () => {
+  const describedAs = (description: string) =>
+    parseShopLibrary(sheet({
+      Products: [{ product_id: 'leo-block-bag', name: 'Leo', category_id: 'bags', description, active: 'Yes', sort_order: '1' }],
+      Variants: [variant()],
+      Images: [],
+    })).library.products[0].description;
+
+  it('drops an emoji after a round bullet', () => {
+    expect(describedAs('Features:\n• 🧱 Fits 2 blocks\n• 🧘 Fits 4mm–10mm mats')).toBe('Features:\n• Fits 2 blocks\n• Fits 4mm–10mm mats');
+  });
+
+  it('turns a list of emoji-led lines into round bullets, emojis with a variation selector too', () => {
+    expect(describedAs('Why You’ll Love It:\n🧴 Bottle Pouch – Stay hydrated\n🔒 Zipper Pocket – Keys\n🛡️ Injury Prevention – Balance\n⚖️ Weight: 350 gm\nActual colours may vary.*')).toBe(
+      'Why You’ll Love It:\n• Bottle Pouch – Stay hydrated\n• Zipper Pocket – Keys\n• Injury Prevention – Balance\n• Weight: 350 gm\nActual colours may vary.*',
+    );
+  });
+
+  it('leaves a single emoji line that is not a list alone', () => {
+    expect(describedAs('Soft and light.\n🛒 Add to cart now.\nActual colours may vary.*')).toBe('Soft and light.\n🛒 Add to cart now.\nActual colours may vary.*');
+  });
+
+  it('leaves plain bullets and text without emojis unchanged', () => {
+    const plain = 'Block Style offers\n• Bottle pouch\n• Zipper pocket\nFits 2mm–10mm mats';
+    expect(describedAs(plain)).toBe(plain);
+  });
+});
+
+// KAN-75: the dry run flags product text that breaks the Shop copy guide
+// (db/shop/COPY.md). Warnings only: they never stop an import.
+describe('copy guide warnings', () => {
+  const warningsFor = (description: string, name = 'Leo') => {
+    const { errors, warnings } = parseShopLibrary(sheet({
+      Products: [{ product_id: 'leo-block-bag', name, category_id: 'bags', description, active: 'Yes', sort_order: '1' }],
+      Variants: [variant()],
+      Images: [],
+    }));
+    expect(errors).toEqual([]);
+    return warnings.filter((w) => w.includes('COPY.md'));
+  };
+  const flags = (description: string, problem: string, name?: string) =>
+    expect(warningsFor(description, name).some((w) => w.includes('leo-block-bag') && w.includes(problem))).toBe(true);
+
+  it('flags each rule, naming the product and the problem', () => {
+    flags('Soft and light.\n🛒 Add it now.', 'emoji');
+    flags('A bag.', 'emoji', 'Leo 🦁');
+    flags('Available in two colours.', 'UK spelling "colours"');
+    flags('For the travelling yogi.', 'UK spelling "travelling"');
+    flags('Weight: 350 g', 'metric "350 g" with no US unit');
+    flags('Length: 2.5 m', 'metric "2.5 m" with no US unit');
+    flags('Just Rs. 600 today.', 'price');
+    flags('Add to your cart today.', 'call to action');
+    flags('Shop now and relax.', 'call to action');
+    flags('Returns: Only replacement will be done.', 'return rules');
+    flags('No returns will be allowed.', 'return rules');
+    flags('Actual colors may vary.', '"colors may vary"');
+    flags('By SkiD O2.', 'supplier name');
+    flags('Helps eliminate toxins.', 'health claim');
+    flags('Soothes headaches and calms anxiety.', 'health claim');
+    flags('Inspired by Minecraft.', 'trademark');
+    flags('Features:\n- Bottle pouch', 'bullet');
+  });
+
+  it('passes the clean copy from the KAN-73 edit', () => {
+    expect(warningsFor('A cotton yoga bag.\nFeatures:\n• Bottle pouch to keep water close\n• Fits non-foam mats from 2 mm to 10 mm thick\nMade to carry your practice anywhere.')).toEqual([]);
+    expect(warningsFor('A breathable cotton T-shirt.\nDetails:\n• Colors: Red, Grey and Black\n• Fabric: 160 GSM cotton\n• Care: wash dark colors separately', 'T-shirt Om Breathe – Red (Unisex)')).toEqual([]);
+  });
+
+  it('accepts metric with a US unit beside it, and mm on its own', () => {
+    expect(warningsFor('• Lightweight: just 350 g (12 oz)\n• Weight: about 3–3.5 kg (6.5–7.5 lb)\n• Length: 2.5 m (8.2 ft)\n• 6.4 mm thick')).toEqual([]);
+  });
+});
