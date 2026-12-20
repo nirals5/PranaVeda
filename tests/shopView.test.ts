@@ -406,7 +406,7 @@ describe('Shop tab in reserve mode', () => {
     await showReserve();
     expect(screen.queryByRole('button', { name: /^Cart/ })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Terms of sale' })).toBeNull();
-    expect(screen.getByText(/Reserve until Sunday, December 20/)).toBeTruthy();
+    expect(screen.getByText(/^Reserve until Sunday, December 20\. You won’t pay on the site/)).toBeTruthy();
     fireEvent.click(card('Leo'));
     expect(screen.queryByRole('button', { name: 'Add to cart' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Reserve' })).toBeTruthy();
@@ -510,7 +510,7 @@ describe('Shop tab in reserve mode', () => {
   it('turns Reserve off after the last day', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(reserveShop(false))))));
     await showReserve();
-    expect(screen.getByText(/Reservations for Christmas have closed/)).toBeTruthy();
+    expect(screen.getByText(/^Reservations have closed\./)).toBeTruthy();
     fireEvent.click(card('Leo'));
     expect((screen.getByRole('button', { name: 'Reserve' }) as HTMLButtonElement).disabled).toBe(true);
   });

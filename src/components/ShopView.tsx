@@ -623,8 +623,8 @@ export default function ShopView({ cart, onAddToCart, orderSession, startWithCar
           {reserveMode && (
             <p className="text-[14px] text-[#71608E] font-sans font-semibold max-w-2xl">
               {reservationsOpen
-                ? `Reserve ${lastDay ? `until ${lastDay}` : 'now'} for Christmas gifting. You won’t pay on the site: we’ll email you to arrange payment and delivery.`
-                : 'Reservations for Christmas have closed. Thank you to everyone who reserved.'}
+                ? `Reserve ${lastDay ? `until ${lastDay}` : 'now'}. You won’t pay on the site: we’ll email you to arrange payment and delivery.`
+                : 'Reservations have closed. Thank you to everyone who reserved.'}
             </p>
           )}
         </div>
