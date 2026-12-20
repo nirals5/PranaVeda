@@ -38,17 +38,18 @@ The website's top navigation has three items ([KAN-71](https://tanvirsha.atlassi
 | New visitor (never signed in on this browser) | Ask Amrita · Shop · **Sign up** |
 | Returning visitor (signed in here before, now signed out) | Ask Amrita · Shop · **Sign in** |
 | Signed in | Ask Amrita · Shop · **Profile** |
+| Session being restored on load | Ask Amrita · Shop · **Account**, until it's known whether the session is still good |
 | Accounts switched off (`VITE_ACCOUNTS_ENABLED` unset) | Ask Amrita · Shop · **Profile**, so guests keep their connectors and practice calendar |
 
-- **Sign up / Sign in** open a small account page (`src/components/SignInView.tsx`) with Google (and Apple once configured). Google creates the account on first use, so both run the same flow; only the words differ. Once signed in, the page moves on to Profile. "Returning" is `pranaveda_signed_in_before` in the browser, set on a first sign-in and kept through sign-out (`src/lib/nav.ts`).
-- **Dosha Profile** is a section of Profile, shown only once Amrita has completed the Dosha Assessment with high confidence (`doshaProfile.confidence === 'high'`). Without one, Ask Amrita offers the assessment from the home screen.
+- **Sign up / Sign in** open a small account page (`src/components/SignInView.tsx`) with Google (and Apple once configured). Google creates the account on first use, so both run the same flow; only the words differ. Once signed in, the page moves on to Profile. **Continue as guest** opens Profile without an account, so connectors and the practice calendar stay reachable. "Returning" is `pranaveda_signed_in_before` in the browser, set on a first sign-in, kept through sign-out and cleared when the account is deleted (`src/lib/nav.ts`).
+- **Dosha Profile** is a section of Profile, shown once Amrita has saved a Dosha Assessment (`doshaProfile`), at any confidence; it names the confidence and offers to revisit it with her. Without one, Ask Amrita offers the assessment from the home screen.
 - **Hidden:** Recovery & Trends (placeholder data), Flows and Explore. Their components stay in `src/components/` so they can come back. Until a progress dashboard arrives under Profile, the streak and the "From your devices" trends card (both only shown in Recovery & Trends) aren't on the website.
-- **Amrita** no longer points anyone to an Explore tab or Library → Explore for the explore-only poses; she says they're best learned with a teacher and offers a catalog pose that prepares for one.
+- **Amrita** no longer points website visitors to an Explore tab for the explore-only poses (the website sends `client: 'web'` with each chat; in the apps she still mentions Library → Explore); she says they're best learned with a teacher and offers a catalog pose that prepares for one.
 - **Tests:** `tests/tabBar.test.ts` (each nav state) and `tests/mainNav.test.ts` (which account item, the returning mark, what counts as a completed assessment); the prompt check is in `tests/catalogFromDb.test.ts`.
 
 ## Features: practice calendar, connectors, wearables, and location
 
-Everything below lives under **Profile → Connectors** (Profile is in the top navigation once signed in, or always where accounts are off; see [Main navigation](#main-navigation-kan-71)). The Profile header shows the name and constitution Amrita has learned, or "Guest". Where accounts are switched on it also holds sign-in (see [Accounts and sync](#accounts-and-sync-optional-off-by-default)); the connectors below work the same signed in or out.
+Everything below lives under **Profile → Connectors** (Profile is in the top navigation once signed in, or always where accounts are off; otherwise Sign up / Sign in → Continue as guest; see [Main navigation](#main-navigation-kan-71)). The Profile header shows the name and constitution Amrita has learned, or "Guest". Where accounts are switched on it also holds sign-in (see [Accounts and sync](#accounts-and-sync-optional-off-by-default)); the connectors below work the same signed in or out.
 
 | Connector | Status | What it does |
 |---|---|---|
@@ -178,7 +179,7 @@ Practices marked `where_shown = explore_only` in the Practice Library (Headstand
 - **The caveat first:** each pose page opens with "At your own risk": Amrita won't suggest it, it is best learned with a teacher, and it is for experienced practitioners only.
 - **Not for you:** when a condition on the profile matches one to avoid (by code, label and everyday words, as the server matches), the tile and page say so. The website's check is `exploreNotFor` in `api/_lib/explore.ts`; the apps carry the same rule in Swift and Kotlin.
 - **Never practised in the app:** no guided practice, voice or logging. There are no photographs yet, so a placeholder shows.
-- **Amrita:** her prompt names these poses as explore-only. If asked for one, she says it's best learned with a teacher, doesn't point anywhere in PranaVeda (KAN-71), and offers a catalog pose that prepares for it. She never puts one in a card.
+- **Amrita:** her prompt names these poses as explore-only. If asked for one, she says it's best learned with a teacher, points to Library → Explore in the apps but nowhere on the website (KAN-71), and offers a catalog pose that prepares for it. She never puts one in a card.
 - **Website:** an Explore tab, hidden from the header since KAN-71 (`src/components/ExploreView.tsx` is kept). Each card opens in place; nothing is fetched beyond `/api/catalog`.
 
 ### Alexa skill

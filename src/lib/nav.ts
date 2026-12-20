@@ -2,7 +2,7 @@ import type { WellnessProfile } from '../types';
 
 // KAN-71: the website's main nav is Ask Amrita, Shop and one account item.
 
-export type AccountLink = 'signup' | 'signin' | 'profile';
+export type AccountLink = 'signup' | 'signin' | 'checking' | 'profile';
 
 // Set on a first sign-in and kept through sign-out, so a returning visitor
 // sees "Sign in" rather than "Sign up".
@@ -26,15 +26,24 @@ export function markSignedInBefore() {
   }
 }
 
-// Signed in, or a session being restored: Profile. Where accounts are off,
+// After the account is deleted there is nothing to sign in to: "Sign up" again.
+export function forgetSignedInBefore() {
+  try {
+    localStorage.removeItem(RETURNING_KEY);
+  } catch {}
+}
+
+// Signed in: Profile. While a session is being restored it's a neutral
+// "Account", as it may turn out to have expired. Where accounts are off,
 // guests keep Profile (their connectors and practice calendar live there).
 export function accountLink({ accountsEnabled, status, returning }: { accountsEnabled: boolean; status: 'guest' | 'checking' | 'user'; returning: boolean }): AccountLink {
-  if (!accountsEnabled || status !== 'guest') return 'profile';
+  if (!accountsEnabled || status === 'user') return 'profile';
+  if (status === 'checking') return 'checking';
   return returning ? 'signin' : 'signup';
 }
 
-// The Dosha Profile shows under Profile only once Amrita has completed the
-// assessment with high confidence: she had all she needed to be sure.
+// The Dosha Profile shows under Profile once Amrita has saved an assessment,
+// at any confidence: the view names the confidence and offers to revisit it.
 export function doshaAssessmentComplete(profile: WellnessProfile): boolean {
-  return profile.doshaProfile?.confidence === 'high';
+  return !!profile.doshaProfile;
 }

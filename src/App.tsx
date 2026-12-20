@@ -103,12 +103,12 @@ export default function App() {
   // (no requests, always "guest") where accounts are switched off.
   const auth = useAuth();
   // KAN-71: Sign up, Sign in or Profile in the main nav. A first sign-in is
-  // remembered on this browser, so after signing out it reads "Sign in".
+  // remembered on this browser, so after signing out it reads "Sign in"
+  // (deleting the account forgets it).
   const [returning, setReturning] = useState(hasSignedInBefore);
   useEffect(() => {
-    if (auth.status !== 'user') return;
-    markSignedInBefore();
-    setReturning(true);
+    if (auth.status === 'user') markSignedInBefore();
+    setReturning(hasSignedInBefore());
   }, [auth.status]);
   const account = accountLink({ accountsEnabled: ACCOUNTS_ENABLED, status: auth.status, returning });
   // Signing in from Sign up / Sign in lands on Profile; the account view is
@@ -296,7 +296,9 @@ export default function App() {
         </div>
 
         <TabBar
-          current={currentView}
+          // A guest's Profile (after signing out, or continuing as a guest)
+          // belongs to the Sign up / Sign in item.
+          current={currentView === 'profile' && account !== 'profile' ? 'account' : currentView}
           account={account}
           onSelect={selectView}
           amritaHint={showAmritaHint}
@@ -322,7 +324,7 @@ export default function App() {
           )}
 
           {/* SIGN UP / SIGN IN (KAN-71) */}
-          {currentView === 'account' && account !== 'profile' && (
+          {currentView === 'account' && (account === 'signup' || account === 'signin') && (
             <motion.div
               key="account"
               initial={{ opacity: 0, y: 15 }}
@@ -330,7 +332,7 @@ export default function App() {
               exit={{ opacity: 0, y: -15 }}
               className="w-full"
             >
-              <SignInView mode={account} signIn={auth.signIn} />
+              <SignInView mode={account} signIn={auth.signIn} onContinueAsGuest={() => setCurrentView('profile')} />
             </motion.div>
           )}
 

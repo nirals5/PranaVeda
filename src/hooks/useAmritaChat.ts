@@ -156,7 +156,7 @@ export function useAmritaChat(
         const { response, sessionEnded } = await fetchWithSession('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ messages: history, profile, localTime: now.toLocaleString(), localDate: localDateKey(now), inputMode, previousSession, calendar: calendar ?? undefined, health: health ?? undefined, location: location ?? undefined }),
+          body: JSON.stringify({ client: 'web', messages: history, profile, localTime: now.toLocaleString(), localDate: localDateKey(now), inputMode, previousSession, calendar: calendar ?? undefined, health: health ?? undefined, location: location ?? undefined }),
           signal: controller.signal,
         });
         if (sessionEnded) onSessionEnded?.();

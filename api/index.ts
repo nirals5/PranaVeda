@@ -927,8 +927,9 @@ const servesLine = (x: { needs?: string[]; intensity?: string; balances?: string
 };
 
 // Compact catalog summaries injected into Amrita's system prompt so she can
-// select by id without seeing every field.
-export function catalogPromptSummary(catalog: Catalog = BUILT_IN_CATALOG): string {
+// select by id without seeing every field. `exploreInApp`: the iOS and Android
+// apps have Library → Explore; the website hides its Explore tab (KAN-71).
+export function catalogPromptSummary(catalog: Catalog = BUILT_IN_CATALOG, exploreInApp = false): string {
   const poses = catalog.poses.map(
     (p) =>
       `- ${p.id} (${p.nameEnglish} / ${p.nameSanskrit}) — ${p.bodyFocus}. Vata: ${p.dosha.vata}. Pitta: ${p.dosha.pitta}. Kapha: ${p.dosha.kapha}. Best: ${p.bestTime}.${servesLine(p)}${safetyLine(p)}`
@@ -941,7 +942,7 @@ export function catalogPromptSummary(catalog: Catalog = BUILT_IN_CATALOG): strin
     ? `\n\n## Principles (cite at most one per card, by id, as principleId)\n${catalog.principles.map((p) => `- ${p.id}: ${p.statement}`).join('\n')}`
     : '';
   const explore = catalog.explore.length
-    ? `\n\n## Explore only (G3: NEVER recommend, guide or put in a card)\n${catalog.explore.map((p) => p.nameEnglish).join(', ')}. These are advanced poses PranaVeda doesn't guide. Don't point to anywhere in PranaVeda for them. If asked for one, say in a sentence that it's best learned with a teacher, never give step-by-step instructions, and offer a catalog pose that prepares for it.`
+    ? `\n\n## Explore only (G3: NEVER recommend, guide or put in a card)\n${catalog.explore.map((p) => p.nameEnglish).join(', ')}. These are advanced poses PranaVeda doesn't guide. ${exploreInApp ? 'They can be read about in this app under Library → Explore, with an at-your-own-risk note. If asked for one, say so in a sentence (best learned with a teacher)' : "Don't point to anywhere in PranaVeda for them. If asked for one, say in a sentence that it's best learned with a teacher"}, never give step-by-step instructions, and offer a catalog pose that prepares for it.`
     : '';
   return `## Pose catalog (recommend ONLY these, by id)\n${poses}\n\n## Breathwork catalog (recommend ONLY these, by id)\n${breaths}${principles}${explore}`;
 }
@@ -1091,7 +1092,8 @@ export function buildSystemPrompt(
   now: Date = new Date(),
   recent: ReadonlyMap<string, string> = new Map(),
   weather: Weather | null = null,
-  rightNow: RightNow = { hints: [] }
+  rightNow: RightNow = { hints: [] },
+  exploreInApp = false
 ): string {
   const profileBlock = profile && Object.keys(profile).length
     ? JSON.stringify(profile, null, 1)
@@ -1217,7 +1219,7 @@ Local time for the user: ${localTime}
 Wellness profile (accumulated across conversations, stored on the user's device):
 ${profileBlock}
 
-${catalogPromptSummary(catalog)}`;
+${catalogPromptSummary(catalog, exploreInApp)}`;
 }
 
 // ========================= Conversational chat (SSE) ==========================
@@ -1835,7 +1837,7 @@ export function textBlockSeparator(previous: string, next: string): string {
 
 export function registerChatRoute(app: import('express').Express, client: Anthropic, apiKey: string | undefined) {
   app.post('/api/chat', async (req: Request, res: Response) => {
-    const { messages, profile: rawProfile, localTime, localDate, inputMode, previousSession, calendar, health, location } = req.body ?? {};
+    const { messages, profile: rawProfile, localTime, localDate, inputMode, previousSession, calendar, health, location, client: sentFrom } = req.body ?? {};
     if (!Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'messages array is required' });
     }
@@ -1977,7 +1979,9 @@ export function registerChatRoute(app: import('express').Express, client: Anthro
         sleep: sanitizeHealthContext(health)?.sleep,
         profile,
         feedback: { less: feedback.less.map(nameOf), more: feedback.more.map(nameOf) },
-      })
+      }),
+      // Only the website says where it's sent from; the apps don't.
+      sentFrom !== 'web'
     );
 
     // The last text sent, so that when a reply resumes after a tool call it

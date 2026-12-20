@@ -4,13 +4,13 @@ import type { AccountLink } from '../lib/nav';
 
 // The website's main nav (KAN-71): Ask Amrita, Shop, and one account item:
 // Sign up for someone new, Sign in for someone returning, Profile once
-// signed in. Dosha Profile now lives under Profile; Recovery & Trends, Flows
+// signed in ("Account" while a session is restored). Dosha Profile now lives under Profile; Recovery & Trends, Flows
 // and Explore are hidden (their screens stay in the code). Three items fit
 // one row on a phone.
 
 export type TabView = 'coach' | 'shop' | 'profile' | 'account';
 
-const ACCOUNT_LABEL: Record<AccountLink, string> = { signup: 'Sign up', signin: 'Sign in', profile: 'Profile' };
+const ACCOUNT_LABEL: Record<AccountLink, string> = { signup: 'Sign up', signin: 'Sign in', checking: 'Account', profile: 'Profile' };
 
 const tone = (selected: boolean) => (selected ? 'bg-[#8A79A5]/90 text-white shadow-sm' : 'text-stone-550 hover:text-stone-900');
 

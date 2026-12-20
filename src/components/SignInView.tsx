@@ -6,9 +6,10 @@ import { APPLE_SERVICES_ID, type SignInRequest } from '../lib/auth';
 
 // KAN-71: what Sign up and Sign in in the main nav open. Google (and Apple,
 // once configured) create the account on first use, so both run the same
-// flow; only the words differ. App moves on to Profile once signed in.
+// flow; only the words differ. App moves on to Profile once signed in. A guest
+// can go there too: connectors and the practice calendar need no account.
 
-export default function SignInView({ mode, signIn }: { mode: 'signup' | 'signin'; signIn: (request: SignInRequest) => Promise<void> }) {
+export default function SignInView({ mode, signIn, onContinueAsGuest }: { mode: 'signup' | 'signin'; signIn: (request: SignInRequest) => Promise<void>; onContinueAsGuest: () => void }) {
   const signup = mode === 'signup';
   return (
     <div className="w-full max-w-md mx-auto px-5 sm:px-6 py-10">
@@ -26,6 +27,9 @@ export default function SignInView({ mode, signIn }: { mode: 'signup' | 'signin'
           <GoogleSignIn signIn={signIn} />
           {APPLE_SERVICES_ID && <AppleSignIn signIn={signIn} />}
         </div>
+        <button onClick={onContinueAsGuest} className="text-[13.5px] text-[#71608E] underline underline-offset-4 font-sans cursor-pointer">
+          Continue as guest
+        </button>
       </section>
     </div>
   );

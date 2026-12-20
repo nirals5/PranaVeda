@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { accountLink, doshaAssessmentComplete, hasSignedInBefore, markSignedInBefore } from '../src/lib/nav';
+import { accountLink, doshaAssessmentComplete, forgetSignedInBefore, hasSignedInBefore, markSignedInBefore } from '../src/lib/nav';
 import type { WellnessProfile } from '../src/types';
 
 // KAN-71: which account item the main nav shows, and when the Dosha Profile
@@ -17,9 +17,9 @@ describe('account item in the main nav', () => {
     expect(accountLink({ accountsEnabled: true, status: 'guest', returning: true })).toBe('signin');
   });
 
-  it('is Profile while signed in, or while a session is being restored', () => {
+  it('is Profile while signed in, and neutral while a session is being restored', () => {
     expect(accountLink({ accountsEnabled: true, status: 'user', returning: true })).toBe('profile');
-    expect(accountLink({ accountsEnabled: true, status: 'checking', returning: true })).toBe('profile');
+    expect(accountLink({ accountsEnabled: true, status: 'checking', returning: true })).toBe('checking');
   });
 
   it('is Profile where accounts are switched off, so guests keep their profile', () => {
@@ -32,6 +32,12 @@ describe('account item in the main nav', () => {
     // Signing out clears the session hint but not this mark.
     localStorage.removeItem('pranaveda_signed_in');
     expect(hasSignedInBefore()).toBe(true);
+  });
+
+  it('forgets it once the account is deleted', () => {
+    markSignedInBefore();
+    forgetSignedInBefore();
+    expect(hasSignedInBefore()).toBe(false);
   });
 
   it('counts someone with a session from before this change as returning', () => {
@@ -56,10 +62,10 @@ describe('completed Dosha Assessment', () => {
       },
     }) as unknown as WellnessProfile;
 
-  it('counts only a high-confidence assessment', () => {
+  it('counts a saved assessment at any confidence', () => {
     expect(doshaAssessmentComplete(assessed('high'))).toBe(true);
-    expect(doshaAssessmentComplete(assessed('medium'))).toBe(false);
-    expect(doshaAssessmentComplete(assessed('low'))).toBe(false);
+    expect(doshaAssessmentComplete(assessed('medium'))).toBe(true);
+    expect(doshaAssessmentComplete(assessed('low'))).toBe(true);
   });
 
   it('does not count a constitution noted in passing without an assessment', () => {
