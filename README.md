@@ -19,7 +19,7 @@ View your app in AI Studio: https://ai.studio/apps/8cc0863b-b75e-48c1-a990-c33be
 3. Run the app:
    `npm run dev`
 
-Accounts and sync are optional and off by default; see [Accounts and sync](#accounts-and-sync-optional-off-by-default) to switch them on.
+Accounts and sync are optional and off by default (they're on in production); see [Accounts and sync](#accounts-and-sync-optional-off-by-default) to switch them on.
 
 Checks: `npm run lint` (type check) and `npm test` (Vitest). The tests that need a database run when `DATABASE_URL` is set and are skipped otherwise; they create throwaway accounts and delete them afterwards, so point `DATABASE_URL` at a development database, never production.
 
@@ -410,7 +410,7 @@ The routes that cost money per request or fetch for the caller are limited per p
 
 ### Accounts and sync (optional, off by default)
 
-Signing in is optional, and only offered where `VITE_ACCOUNTS_ENABLED` is `"true"`. With it unset (production today), the sign-in code is left out of the build and the app behaves exactly as a signed-out app always has.
+Signing in is optional, and only offered where `VITE_ACCOUNTS_ENABLED` is `"true"`. It's on in production (pranaveda.app). With it unset (the default), the sign-in code is left out of the build and the app behaves exactly as a signed-out app always has.
 
 What signing in does:
 
