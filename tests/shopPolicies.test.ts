@@ -47,6 +47,11 @@ describe('the shop policy pages', () => {
     expect(text).toMatch(/return postage is paid by you/i);
   });
 
+  // KAN-73: "colors may vary" is said once here, not in every product description.
+  it('says once that colors can vary from the photos', () => {
+    expect(words('terms-of-sale')).toMatch(/colors can look slightly different on your screen/);
+  });
+
   it('names the seller and links the two pages to each other', () => {
     expect(words('terms-of-sale')).toContain('PranaVeda LLC');
     expect(page('terms-of-sale')).toContain('href="/shipping-returns"');
