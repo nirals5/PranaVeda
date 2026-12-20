@@ -2,6 +2,8 @@
 // shop tables, checking everything first. Errors block the import; warnings
 // are recorded with it. Pure: no files, no database.
 
+import { copyProblems } from './copy.js';
+
 export type Tabs = Record<string, string[][]>;
 
 export interface Category {
@@ -274,6 +276,13 @@ export function parseShopLibrary(tabs: Tabs): ParseResult {
   for (const p of library.products) {
     if (p.active && !library.variants.some((v) => v.productId === p.id && v.active)) {
       warnings.push(`Product "${p.id}" is active but has no active variant, so it shows as unavailable.`);
+    }
+  }
+
+  // KAN-75: product text that breaks the Shop copy guide.
+  for (const p of library.products) {
+    for (const problem of copyProblems(p.name, p.description)) {
+      warnings.push(`Product "${p.id}": the name or description has ${problem}. See db/shop/COPY.md.`);
     }
   }
 
