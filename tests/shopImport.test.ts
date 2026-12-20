@@ -173,3 +173,33 @@ describe('stock between imports', () => {
     expect(nextStock({ sheetStock: 10, stockOnHand: 7 }, 5)).toBe(5);
   });
 });
+
+// KAN-73: feature bullets show as plain round bullets (•) on every product,
+// whatever emoji the sheet used.
+describe('product description bullets', () => {
+  const describedAs = (description: string) =>
+    parseShopLibrary(sheet({
+      Products: [{ product_id: 'leo-block-bag', name: 'Leo', category_id: 'bags', description, active: 'Yes', sort_order: '1' }],
+      Variants: [variant()],
+      Images: [],
+    })).library.products[0].description;
+
+  it('drops an emoji after a round bullet', () => {
+    expect(describedAs('Features:\n• 🧱 Fits 2 blocks\n• 🧘 Fits 4mm–10mm mats')).toBe('Features:\n• Fits 2 blocks\n• Fits 4mm–10mm mats');
+  });
+
+  it('turns a list of emoji-led lines into round bullets, emojis with a variation selector too', () => {
+    expect(describedAs('Why You’ll Love It:\n🧴 Bottle Pouch – Stay hydrated\n🔒 Zipper Pocket – Keys\n🛡️ Injury Prevention – Balance\n⚖️ Weight: 350 gm\nActual colours may vary.*')).toBe(
+      'Why You’ll Love It:\n• Bottle Pouch – Stay hydrated\n• Zipper Pocket – Keys\n• Injury Prevention – Balance\n• Weight: 350 gm\nActual colours may vary.*',
+    );
+  });
+
+  it('leaves a single emoji line that is not a list alone', () => {
+    expect(describedAs('Soft and light.\n🛒 Add to cart now.\nActual colours may vary.*')).toBe('Soft and light.\n🛒 Add to cart now.\nActual colours may vary.*');
+  });
+
+  it('leaves plain bullets and text without emojis unchanged', () => {
+    const plain = 'Block Style offers\n• Bottle pouch\n• Zipper pocket\nFits 2mm–10mm mats';
+    expect(describedAs(plain)).toBe(plain);
+  });
+});

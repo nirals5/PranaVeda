@@ -92,6 +92,28 @@ export function nextStock(existing: { sheetStock: number; stockOnHand: number } 
   return existing.stockOnHand;
 }
 
+// KAN-73: feature bullets are plain round bullets (•) on every product. A
+// line like "• 🧱 Fits 2 blocks" loses its emoji, and a run of two or more
+// lines that each start with an emoji ("🧴 Bottle Pouch – …") becomes round
+// bullets. A single emoji line on its own ("🛒 Add to cart now") isn't a list,
+// so it's left alone.
+const LEADING_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200D|\uFE0F)+\s*/u;
+
+export function roundBullets(description: string): string {
+  const lines = description.split('\n');
+  const emojiLed = lines.map((line) => LEADING_EMOJI.test(line.trim()));
+  return lines
+    .map((line, i) => {
+      const bullet = line.match(/^(\s*)•\s*(.*)$/);
+      if (bullet) return `${bullet[1]}• ${bullet[2].replace(LEADING_EMOJI, '')}`;
+      if (emojiLed[i] && (emojiLed[i - 1] || emojiLed[i + 1])) return `• ${line.trim().replace(LEADING_EMOJI, '')}`;
+      return line;
+    })
+    .join('\n');
+}
+
+const roundBulletsOrNull = (description: string | null) => (description === null ? null : roundBullets(description));
+
 export function parseShopLibrary(tabs: Tabs): ParseResult {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -172,7 +194,7 @@ export function parseShopLibrary(tabs: Tabs): ParseResult {
       id: r.product_id,
       name: r.name,
       categoryId: r.category_id,
-      description: blank(r.description),
+      description: roundBulletsOrNull(blank(r.description)),
       active,
       sortOrder: order(r.sort_order, where, 'sort_order', r.line),
     });
