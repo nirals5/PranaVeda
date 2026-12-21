@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { getDb, schema } from './db.js';
-import { IMAGE_ORIGIN } from '../../db/shop/parse.js';
+import { IMAGE_ORIGIN, isVideoUrl } from '../../db/shop/parse.js';
 import { reservationsOpen, reserveMode, reserveUntil } from './shopMode.js';
 
 // PranaVeda's own store (KAN-38). GET /api/shop serves the active products
@@ -42,9 +42,19 @@ export interface PublicProduct {
   name: string;
   category: string;
   description: string | null;
-  images: { url: string; alt: string }[];
+  images: { url: string; alt: string }[]; // photos only: the cart and the apps use these
+  videos?: PublicVideo[]; // KAN-76: the website's Shop tab only
   variants: PublicVariant[];
   stock: StockState; // the best of its variants
+}
+
+// A short product video (KAN-76). `at` is how many photos come before it in
+// the product's strip; `poster` is its still frame (<name>-poster.webp).
+export interface PublicVideo {
+  url: string;
+  alt: string;
+  poster: string;
+  at: number;
 }
 
 export interface PublicShop {
@@ -82,12 +92,14 @@ export function publicShop(rows: ShopRows): PublicShop {
         .filter((v) => v.productId === p.id && v.active)
         .sort((a, b) => a.position - b.position)
         .map((v) => ({ sku: v.sku, option: v.option, priceCents: v.priceCents, compareAtCents: v.compareAtCents, stock: stockState(v.stockOnHand - (v.heldQuantity ?? 0)) }));
-      const images = rows.images
-        .filter((i) => i.productId === p.id)
-        .sort((a, b) => a.position - b.position)
-        .map((i) => ({ url: mediaUrl(i.url), alt: i.altText }));
+      const images: PublicProduct['images'] = [];
+      const videos: PublicVideo[] = [];
+      for (const i of rows.images.filter((i) => i.productId === p.id).sort((a, b) => a.position - b.position)) {
+        if (isVideoUrl(i.url)) videos.push({ url: mediaUrl(i.url), alt: i.altText, poster: mediaUrl(i.url.replace(/\.mp4$/i, '-poster.webp')), at: images.length });
+        else images.push({ url: mediaUrl(i.url), alt: i.altText });
+      }
       const stock = variants.reduce<StockState>((best, v) => (RANK[v.stock] > RANK[best] ? v.stock : best), 'out');
-      return { id: p.id, name: p.name, category: p.categoryId, description: p.description, images, variants, stock };
+      return { id: p.id, name: p.name, category: p.categoryId, description: p.description, images, videos, variants, stock };
     });
   const used = new Set(products.map((p) => p.category));
   const categories = rows.categories

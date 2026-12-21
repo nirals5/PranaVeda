@@ -70,6 +70,11 @@ type Row<T extends Tab> = Record<(typeof HEADERS)[T][number], string> & { line: 
 // Photos are served from PranaVeda's own media host, never hot-linked.
 export const IMAGE_ORIGIN = 'https://media.pranaveda.app/';
 
+// A row in the Images tab is a photo, or a short .mp4 video (KAN-76) whose
+// still frame sits next to it as <name>-poster.webp.
+const MEDIA_FILE = /\.(webp|jpe?g|png|mp4)$/i;
+export const isVideoUrl = (url: string) => /\.mp4$/i.test(url);
+
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const YES_NO: Record<string, boolean> = { Yes: true, No: false };
 
@@ -260,6 +265,7 @@ export function parseShopLibrary(tabs: Tabs): ParseResult {
     const where = `Images row ${r.line}`;
     if (tabs.Products && !productIds.has(r.product_id)) errors.push(`${where}: unknown product "${r.product_id}".`);
     if (!r.url.startsWith(IMAGE_ORIGIN) || /\s/.test(r.url)) errors.push(`${where}: url must be a photo on ${IMAGE_ORIGIN} (got "${r.url}").`);
+    else if (!MEDIA_FILE.test(r.url)) errors.push(`${where}: url must end in .webp, .jpg, .png or (for a video) .mp4 (got "${r.url}").`);
     if (!r.alt_text) errors.push(`${where}: alt_text is required (it's what screen readers say).`);
     const position = wholeNumber(r.position);
     if (position === null) {
@@ -270,6 +276,12 @@ export function parseShopLibrary(tabs: Tabs): ParseResult {
     if (imageKeys.has(key)) errors.push(`${where}: ${r.product_id} already has a photo at position ${position}.`);
     imageKeys.add(key);
     library.images.push({ productId: r.product_id, url: r.url, altText: r.alt_text, position });
+  }
+
+  // A video can't stand in for the card's photo.
+  const withPhoto = new Set(library.images.filter((i) => !isVideoUrl(i.url)).map((i) => i.productId));
+  for (const id of new Set(library.images.filter((i) => isVideoUrl(i.url)).map((i) => i.productId))) {
+    if (!withPhoto.has(id)) warnings.push(`Product "${id}" has a video but no photo, so its card shows no picture.`);
   }
 
   // An active product nobody can buy.

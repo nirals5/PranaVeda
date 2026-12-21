@@ -112,6 +112,36 @@ describe('Shop Library import', () => {
     has('media.pranaveda.app');
   });
 
+  it('takes a short .mp4 video in the Images tab, on the media host (KAN-76)', () => {
+    const video = 'https://media.pranaveda.app/videos/leo-block-bag.mp4';
+    const { library, errors, warnings } = parseShopLibrary(
+      sheet({
+        Images: [
+          { product_id: 'leo-block-bag', url: PHOTO, alt_text: 'Leo bag, front', position: '1' },
+          { product_id: 'leo-block-bag', url: video, alt_text: 'Leo bag, packed for class', position: '2' },
+        ],
+      })
+    );
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([]);
+    expect(library.images.map((i) => i.url)).toEqual([PHOTO, video]);
+  });
+
+  it('refuses media the website can’t show, like a .mov video (KAN-76)', () => {
+    const { errors } = parseShopLibrary(
+      sheet({ Images: [{ product_id: 'leo-block-bag', url: 'https://media.pranaveda.app/videos/leo.mov', alt_text: 'Leo', position: '1' }] })
+    );
+    expect(errors.some((e) => e.includes('.mp4'))).toBe(true);
+  });
+
+  it('warns when a product has a video but no photo for its card (KAN-76)', () => {
+    const { errors, warnings } = parseShopLibrary(
+      sheet({ Images: [{ product_id: 'leo-block-bag', url: 'https://media.pranaveda.app/videos/leo.mp4', alt_text: 'Leo', position: '1' }] })
+    );
+    expect(errors).toEqual([]);
+    expect(warnings.some((w) => w.includes('leo-block-bag') && w.includes('photo'))).toBe(true);
+  });
+
   it('needs alt text on every photo, for screen readers', () => {
     const { errors } = parseShopLibrary(sheet({ Images: [{ product_id: 'leo-block-bag', url: PHOTO, alt_text: '', position: '1' }] }));
     expect(errors.some((e) => e.includes('alt_text'))).toBe(true);

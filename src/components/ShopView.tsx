@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ExternalLink, Minus, Plus, ShoppingBag, X } from 'lucide-react';
-import type { PublicProduct, PublicShop, PublicVariant, WebShop } from '../../api/_lib/shop';
+import type { PublicProduct, PublicShop, PublicVariant, PublicVideo, WebShop } from '../../api/_lib/shop';
 import type { CartApi } from '../hooks/useCart';
 import { cartCount, checkCart, MAX_QUANTITY } from '../lib/cart';
 
@@ -24,6 +24,12 @@ const cardPhoto = (url: string) => url.replace(/\.webp$/, '-600.webp');
 function Photo({ url, alt, className }: { url: string; alt: string; className: string }) {
   const [src, setSrc] = useState(cardPhoto(url));
   return <img src={src} alt={alt} loading="lazy" className={className} onError={() => src !== url && setSrc(url)} />;
+}
+
+// A product video (KAN-76) sits in the open card's strip like a photo:
+// muted, inline and looping, with controls, never autoplaying.
+function Video({ video, className }: { video: PublicVideo; className: string }) {
+  return <video src={video.url} poster={video.poster} aria-label={video.alt} muted playsInline loop controls preload="metadata" className={className} />;
 }
 
 function PriceLine({ product }: { product: PublicProduct }) {
@@ -186,6 +192,8 @@ interface CardProps {
   reserve?: { open: boolean; onReserved: (r: Reserved) => void; onSoldOut: () => void };
 }
 
+const STRIP_ITEM = 'h-44 sm:h-56 w-auto flex-shrink-0 rounded-2xl object-cover bg-[#F5F3EF]';
+
 function ProductCard({ product, open, onToggle, onAddToCart, reserve }: CardProps) {
   const hasOptions = product.variants.length > 1 || !!product.variants[0]?.option;
   const [chosen, setChosen] = useState<string | null>(null);
@@ -227,11 +235,17 @@ function ProductCard({ product, open, onToggle, onAddToCart, reserve }: CardProp
         {open && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
             <div className="px-4 sm:px-5 pb-6 pt-4 space-y-5 border-t border-stone-200/50">
-              {product.images.length > 0 && (
+              {product.images.length + (product.videos?.length ?? 0) > 0 && (
                 <div className="flex gap-3 overflow-x-auto pb-1 -mx-1 px-1">
-                  {product.images.map((image) => (
-                    <Photo key={image.url} url={image.url} alt={image.alt} className="h-44 sm:h-56 w-auto flex-shrink-0 rounded-2xl object-cover bg-[#F5F3EF]" />
-                  ))}
+                  {product.images.flatMap((image, n) => [
+                    ...(product.videos ?? []).filter((v) => v.at === n).map((v) => <Video key={v.url} video={v} className={STRIP_ITEM} />),
+                    <Photo key={image.url} url={image.url} alt={image.alt} className={STRIP_ITEM} />,
+                  ])}
+                  {(product.videos ?? [])
+                    .filter((v) => v.at >= product.images.length)
+                    .map((v) => (
+                      <Video key={v.url} video={v} className={STRIP_ITEM} />
+                    ))}
                 </div>
               )}
               {product.description && <p className="text-[14.5px] text-stone-700 font-sans leading-relaxed whitespace-pre-line max-w-2xl">{product.description}</p>}
