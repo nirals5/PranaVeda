@@ -30,6 +30,7 @@ When you ask Claude to "check the Shop Library copy" or add a product, Claude re
 
 - Every color a shopper can pick has at least one photo of that color, so picking it shows it. Tag each such photo in the Images tab's `option` column with the color exactly as the Variants tab names it (`Bottle Green`, `Grey`), or just the color part for combined options (`Red` for `S / Red`). *(checked: the option must be one the product has)*
 - Leave `option` blank for photos that fit every color (a size chart, the inside of the bag).
+- Put first in the Variants tab the color that photo 1 shows: the website and the apps start on the first color in stock, so the product opens on a color that matches its main photo.
 - Put a color's best photo first among its photos: it becomes the large photo once the color is picked.
 - `alt_text` names the color too (`Matt Pack Bag in Bottle Green, front`).
 

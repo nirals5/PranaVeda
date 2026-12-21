@@ -279,11 +279,9 @@ describe('Shop tab', () => {
     const dialog = screen.getByRole('dialog');
     const large = () => within(dialog).getByRole('button', { name: /^Enlarge photo/ }).getAttribute('aria-label');
     const count = () => within(dialog).getAllByRole('button', { name: /^Show photo/ }).length;
-    // Nothing chosen: every photo.
-    expect(large()).toBe('Enlarge photo: matt-pack photo 1');
-    expect(count()).toBe(3);
-    fireEvent.click(screen.getByRole('button', { name: 'Bottle Green' }));
-    // The green photo first, then the one for every color; no grey.
+    // KAN-78: it starts on the first color, Bottle Green: the green photo
+    // first, then the one for every color; no grey.
+    expect(screen.getByRole('button', { name: 'Bottle Green' }).getAttribute('aria-pressed')).toBe('true');
     expect(large()).toBe('Enlarge photo: matt-pack photo 2');
     expect(count()).toBe(2);
     fireEvent.click(screen.getByRole('button', { name: 'Grey' }));
@@ -291,17 +289,42 @@ describe('Shop tab', () => {
     expect(count()).toBe(2);
   });
 
-  it('needs a size before Add to cart, and never a sold-out one', async () => {
+  it('starts on the first size in stock, so Add to cart works straight away, and never a sold-out one (KAN-78)', async () => {
     const onAddToCart = vi.fn();
     await show({ onAddToCart });
     fireEvent.click(card('Om T-shirt'));
-    const add = screen.getByRole('button', { name: 'Add to cart' }) as HTMLButtonElement;
-    expect(add.disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'M' }).getAttribute('aria-pressed')).toBe('true');
     expect((screen.getByRole('button', { name: 'L (sold out)' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'M' }));
+    const add = screen.getByRole('button', { name: 'Add to cart' }) as HTMLButtonElement;
     expect(add.disabled).toBe(false);
     fireEvent.click(add);
     expect(onAddToCart).toHaveBeenCalledWith(expect.objectContaining({ id: 'om-tee' }), expect.objectContaining({ sku: 'PV-3' }));
+  });
+
+  it('skips a sold-out first option when it starts (KAN-78)', async () => {
+    const s = shop();
+    const tee = s.products.find((p) => p.id === 'om-tee')!;
+    tee.variants = [...tee.variants].reverse(); // L (sold out) before M
+    respond = ok(s);
+    await show({ onAddToCart: vi.fn() });
+    fireEvent.click(card('Om T-shirt'));
+    expect(screen.getByRole('button', { name: 'M' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'L (sold out)' }).getAttribute('aria-pressed')).toBe('false');
+    expect(within(screen.getByRole('dialog')).getByText('$25')).toBeTruthy();
+  });
+
+  it('starts with nothing chosen when every option is sold out (KAN-78)', async () => {
+    const s = shop();
+    const tee = s.products.find((p) => p.id === 'om-tee')!;
+    tee.variants = tee.variants.map((v) => ({ ...v, stock: 'out' }));
+    tee.stock = 'out';
+    respond = ok(s);
+    await show({ onAddToCart: vi.fn() });
+    fireEvent.click(card('Om T-shirt'));
+    for (const name of ['M (sold out)', 'L (sold out)']) {
+      expect(screen.getByRole('button', { name }).getAttribute('aria-pressed')).toBe('false');
+    }
+    expect((within(screen.getByRole('dialog')).getByRole('button', { name: 'Add to cart' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('adds a product without options straight away, but not one that is sold out', async () => {

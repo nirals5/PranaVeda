@@ -547,7 +547,11 @@ function ProductDialog({
 }: DetailProps) {
   const hasOptions =
     product.variants.length > 1 || !!product.variants[0]?.option;
-  const [chosen, setChosen] = useState<string | null>(null);
+  // KAN-78: start on the first option in stock (the Variants tab's row
+  // order), like the Android app; nothing if every option is sold out.
+  const [chosen, setChosen] = useState<string | null>(
+    () => product.variants.find((v) => v.stock !== "out")?.sku ?? null,
+  );
   const variant = hasOptions
     ? product.variants.find((v) => v.sku === chosen)
     : product.variants[0];
