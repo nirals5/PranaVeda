@@ -799,6 +799,8 @@ export const shopProductImages = pgTable(
     position: integer('position').notNull(),
     url: text('url').notNull(), // on media.pranaveda.app
     altText: text('alt_text').notNull(),
+    // KAN-73: the choice this photo shows ("Bottle Green"), or null for all.
+    option: text('option'),
   },
   (t) => [primaryKey({ columns: [t.productId, t.position] })]
 );

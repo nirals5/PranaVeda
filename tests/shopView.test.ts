@@ -10,7 +10,7 @@ import { useCart } from '../src/hooks/useCart';
 // faked. Until any product is live, the embedded skido2.com store (KAN-37)
 // stays as a stopgap; KAN-41 removes it.
 
-const photo = (id: string, n: number) => ({ url: `https://media.pranaveda.app/shop/${id}-${n}.webp`, alt: `${id} photo ${n}` });
+const photo = (id: string, n: number, option: string | null = null) => ({ url: `https://media.pranaveda.app/shop/${id}-${n}.webp`, alt: `${id} photo ${n}`, option });
 
 const shop = (): PublicShop => ({
   categories: [
@@ -45,6 +45,18 @@ const shop = (): PublicShop => ({
       variants: [
         { sku: 'PV-3', option: 'M', priceCents: 2500, compareAtCents: null, stock: 'in' },
         { sku: 'PV-4', option: 'L', priceCents: 2750, compareAtCents: null, stock: 'out' },
+      ],
+      stock: 'in',
+    },
+    {
+      id: 'matt-pack',
+      name: 'Matt Pack Bag',
+      category: 'bags',
+      description: 'Spacious and sturdy.',
+      images: [photo('matt-pack', 1), photo('matt-pack', 2, 'Bottle Green'), photo('matt-pack', 3, 'Grey')],
+      variants: [
+        { sku: 'PV-6-green', option: 'Bottle Green', priceCents: 13500, compareAtCents: null, stock: 'in' },
+        { sku: 'PV-6-grey', option: 'Grey', priceCents: 13500, compareAtCents: null, stock: 'in' },
       ],
       stock: 'in',
     },
@@ -159,6 +171,28 @@ describe('Shop tab', () => {
     expect(card('Om T-shirt').getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(card('Om T-shirt'));
     expect(card('Om T-shirt').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  // KAN-73: Niral's change request on the Matt Pack Bag.
+  it('shows the choices before the description', async () => {
+    await show();
+    fireEvent.click(card('Matt Pack Bag'));
+    const choice = screen.getByRole('button', { name: 'Bottle Green' });
+    const description = screen.getByText('Spacious and sturdy.');
+    expect(choice.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows the chosen color in the photos and the thumbnail', async () => {
+    await show();
+    fireEvent.click(card('Matt Pack Bag'));
+    const alts = () => screen.getAllByRole('img').map((i) => i.getAttribute('alt')).filter((a) => a?.startsWith('matt-pack'));
+    // Nothing chosen: every photo.
+    expect(alts()).toEqual(['matt-pack photo 1', 'matt-pack photo 1', 'matt-pack photo 2', 'matt-pack photo 3']);
+    fireEvent.click(screen.getByRole('button', { name: 'Bottle Green' }));
+    // The green photo first (thumbnail too), then the one for every color; no grey.
+    expect(alts()).toEqual(['matt-pack photo 2', 'matt-pack photo 2', 'matt-pack photo 1']);
+    fireEvent.click(screen.getByRole('button', { name: 'Grey' }));
+    expect(alts()).toEqual(['matt-pack photo 3', 'matt-pack photo 3', 'matt-pack photo 1']);
   });
 
   it('needs a size before Add to cart, and never a sold-out one', async () => {

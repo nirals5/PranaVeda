@@ -141,14 +141,17 @@ private struct ProductView: View {
             Theme.background.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if product.images.count > 1 {
+                    // KAN-73: the photos follow the chosen color.
+                    let photos = product.photos(for: variant?.option)
+                    if photos.count > 1 {
                         TabView {
-                            ForEach(product.images, id: \.url) { ProductPhoto(image: $0) }
+                            ForEach(photos, id: \.url) { ProductPhoto(image: $0) }
                         }
                         .tabViewStyle(.page)
                         .frame(height: 320)
+                        .id(variant?.sku) // back to the first photo when the choice changes
                     } else {
-                        ProductPhoto(image: product.images.first).frame(height: 320)
+                        ProductPhoto(image: photos.first).frame(height: 320)
                     }
                     Text(product.name).font(Theme.heading(.title2)).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
                     PriceText(variant: variant)

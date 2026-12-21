@@ -64,8 +64,8 @@ describe('Shop Library import', () => {
       { sku: 'TEE-OM-L', productId: 'om-tee', option: 'L', priceCents: 2500, compareAtCents: null, sheetStock: 2, costCents: null, supplierSku: null, weightGrams: null, active: true, position: 3 },
     ]);
     expect(library.images).toEqual([
-      { productId: 'leo-block-bag', url: PHOTO, altText: 'Leo bag, front', position: 1 },
-      { productId: 'leo-block-bag', url: 'https://media.pranaveda.app/shop/leo-block-bag-2.webp', altText: 'Leo bag, pockets', position: 2 },
+      { productId: 'leo-block-bag', url: PHOTO, altText: 'Leo bag, front', position: 1, option: null },
+      { productId: 'leo-block-bag', url: 'https://media.pranaveda.app/shop/leo-block-bag-2.webp', altText: 'Leo bag, pockets', position: 2, option: null },
     ]);
   });
 
@@ -115,6 +115,40 @@ describe('Shop Library import', () => {
   it('needs alt text on every photo, for screen readers', () => {
     const { errors } = parseShopLibrary(sheet({ Images: [{ product_id: 'leo-block-bag', url: PHOTO, alt_text: '', position: '1' }] }));
     expect(errors.some((e) => e.includes('alt_text'))).toBe(true);
+  });
+
+  // KAN-73: a photo can show one choice, so picking a color shows it.
+  describe('photo option column', () => {
+    const tee = (option: string) => ({ product_id: 'om-tee', url: 'https://media.pranaveda.app/shop/om-tee-1.webp', alt_text: 'Om T-shirt', position: '1', option });
+
+    it('tags a photo with a choice the product has', () => {
+      const { library, errors } = parseShopLibrary(sheet({ Images: [tee('L')] }));
+      expect(errors).toEqual([]);
+      expect(library.images[0].option).toBe('L');
+    });
+
+    it('matches one part of a combined option, like Red in "S / Red"', () => {
+      const { errors } = parseShopLibrary(
+        sheet({
+          Variants: [variant(), variant({ sku: 'TEE-S-RED', product_id: 'om-tee', option: 'S / Red' })],
+          Images: [tee('red')],
+        })
+      );
+      expect(errors).toEqual([]);
+    });
+
+    it('refuses a color the product does not have, listing its choices', () => {
+      const { errors } = parseShopLibrary(sheet({ Images: [tee('Bottle Green')] }));
+      expect(errors).toContain('Images row 2: option "Bottle Green" isn\'t a choice of om-tee (choices: M, L).');
+    });
+
+    it('still imports a sheet without the option column', () => {
+      const tabs = sheet();
+      tabs.Images = tabs.Images.map((row) => row.slice(0, 4));
+      const { library, errors } = parseShopLibrary(tabs);
+      expect(errors).toEqual([]);
+      expect(library.images.map((i) => i.option)).toEqual([null, null]);
+    });
   });
 
   it('refuses a sale price that is not below the old price', () => {

@@ -226,7 +226,8 @@ private fun ProductScreen(shop: ShopStore, product: ShopProduct, onViewCart: () 
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        ProductPhoto(product.images.firstOrNull(), Modifier.fillMaxWidth().aspectRatio(1f))
+        // KAN-73: the photo follows the chosen color.
+        ProductPhoto(product.photosFor(variant?.option).firstOrNull(), Modifier.fillMaxWidth().aspectRatio(1f))
         Column(Modifier.fillMaxWidth().cardSurface(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(product.name, style = Pv.headingLarge, color = Pv.ink, modifier = Modifier.semantics { heading() })
             variant?.let { v ->

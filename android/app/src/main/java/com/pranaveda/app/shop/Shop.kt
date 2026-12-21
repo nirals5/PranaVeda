@@ -34,8 +34,9 @@ object StockStateSerializer : KSerializer<StockState> {
     }
 }
 
+/** [option]: the choice this photo shows ("Bottle Green"), null for every choice (KAN-73). */
 @Serializable
-data class ShopImage(val url: String, val alt: String = "")
+data class ShopImage(val url: String, val alt: String = "", val option: String? = null)
 
 @Serializable
 data class ShopVariant(
@@ -55,7 +56,29 @@ data class ShopProduct(
     val images: List<ShopImage> = emptyList(),
     val variants: List<ShopVariant> = emptyList(),
     val stock: StockState = StockState.Out,
-)
+) {
+    /**
+     * KAN-73, the same rules as the website (db/shop/photoChoice.ts): the chosen
+     * option's own photos first, then the ones for every option; other
+     * options' photos are left out. Nothing chosen, or a choice with no
+     * photos of its own: every photo.
+     */
+    fun photosFor(option: String?): List<ShopImage> {
+        if (option == null) return images
+        val own = images.filter { it.option?.let { tag -> photoMatches(tag, option) } ?: false }
+        if (own.isEmpty()) return images
+        return own + images.filter { it.option == null }
+    }
+
+    companion object {
+        /** The whole option ("Bottle Green") or one part of it ("Red" in "S / Red"), ignoring case and spaces. */
+        fun photoMatches(tag: String, option: String): Boolean {
+            fun norm(s: String) = s.trim().split(Regex("\\s+")).joinToString(" ").lowercase()
+            val t = norm(tag)
+            return norm(option) == t || option.split("/").any { norm(it) == t }
+        }
+    }
+}
 
 @Serializable
 data class ShopCategory(val id: String, val name: String)
@@ -172,7 +195,7 @@ object Cart {
                     else -> null
                 }
                 CheckedLine(
-                    line.sku, line.productId, product.name, variant.option, product.images.firstOrNull(),
+                    line.sku, line.productId, product.name, variant.option, product.photosFor(variant.option).firstOrNull(),
                     variant.priceCents, line.quantity, problem,
                     priceWasCents = if (problem == LineProblem.PriceChanged) line.priceCents else null,
                 )

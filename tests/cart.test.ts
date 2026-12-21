@@ -20,7 +20,16 @@ const shop = (over: Partial<Record<string, { priceCents?: number; stock?: 'in' |
     categories: [],
     products: [
       { id: 'leo-bag', name: 'Leo bag', category: 'bags', description: null, images: [], variants: [v('PV-1', null, 5500)], stock: 'in' },
-      { id: 'om-tee', name: 'Om T-shirt', category: 'clothes', description: null, images: [], variants: [v('PV-3', 'M', 2500), v('PV-4', 'L', 2500)], stock: 'in' },
+      {
+        id: 'om-tee',
+        name: 'Om T-shirt',
+        category: 'clothes',
+        description: null,
+        images: [
+          { url: 'tee.webp', alt: 'Om T-shirt', option: null },
+          { url: 'tee-l.webp', alt: 'Om T-shirt, L', option: 'L' },
+        ],
+        variants: [v('PV-3', 'M', 2500), v('PV-4', 'L', 2500)], stock: 'in' },
     ],
   };
 };
@@ -110,6 +119,11 @@ describe('checking the cart against the shop', () => {
     const check = checkCart(addItem([], { sku: 'PV-OLD', productId: 'old-bag', priceCents: 1000 }), shop());
     expect(check.lines[0]).toMatchObject({ sku: 'PV-OLD', problem: 'gone' });
     expect(check.canCheckout).toBe(false);
+  });
+
+  it("shows the chosen option's photo (KAN-73)", () => {
+    const check = checkCart(addItem(addItem([], teeM), { sku: 'PV-4', productId: 'om-tee', priceCents: 2500 }), shop());
+    expect(check.lines.map((l) => l.photo?.url)).toEqual(['tee.webp', 'tee-l.webp']);
   });
 
   it('cannot check out an empty cart', () => {

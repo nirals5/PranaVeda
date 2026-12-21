@@ -3,6 +3,7 @@
 // are recorded with it. Pure: no files, no database.
 
 import { copyProblems } from './copy.js';
+import { photoMatchesOption } from './photoChoice.js';
 
 export type Tabs = Record<string, string[][]>;
 
@@ -40,6 +41,7 @@ export interface Image {
   url: string;
   altText: string;
   position: number;
+  option: string | null; // KAN-73: the color (or other choice) the photo shows; null for every choice
 }
 
 export interface ShopLibrary {
@@ -61,8 +63,11 @@ export const HEADERS = {
   Categories: ['category_id', 'name', 'sort_order'],
   Products: ['product_id', 'name', 'category_id', 'description', 'active', 'sort_order'],
   Variants: ['sku', 'product_id', 'option', 'price', 'compare_at_price', 'stock', 'cost', 'supplier_sku', 'weight_grams', 'active'],
-  Images: ['product_id', 'url', 'alt_text', 'position'],
+  Images: ['product_id', 'url', 'alt_text', 'position', 'option'],
 } as const;
+
+// Columns added later that a sheet may still leave out (blank in every row).
+const OPTIONAL_LAST: Partial<Record<keyof typeof HEADERS, string>> = { Images: 'option' };
 
 type Tab = keyof typeof HEADERS;
 type Row<T extends Tab> = Record<(typeof HEADERS)[T][number], string> & { line: number };
@@ -130,7 +135,8 @@ export function parseShopLibrary(tabs: Tabs): ParseResult {
     const expected = HEADERS[tab] as readonly string[];
     const header = (grid[0] ?? []).map((h) => h.trim());
     while (header.length > expected.length && header[header.length - 1] === '') header.pop();
-    if (header.join('|') !== expected.join('|')) {
+    const withoutOptional = OPTIONAL_LAST[tab] ? expected.slice(0, -1).join('|') : null;
+    if (header.join('|') !== expected.join('|') && header.join('|') !== withoutOptional) {
       errors.push(`${tab}: columns are [${header.join(', ')}], expected [${expected.join(', ')}].`);
       return [];
     }
@@ -269,7 +275,17 @@ export function parseShopLibrary(tabs: Tabs): ParseResult {
     const key = `${r.product_id}#${position}`;
     if (imageKeys.has(key)) errors.push(`${where}: ${r.product_id} already has a photo at position ${position}.`);
     imageKeys.add(key);
-    library.images.push({ productId: r.product_id, url: r.url, altText: r.alt_text, position });
+    // KAN-73: a photo can belong to one choice, so picking "Bottle Green"
+    // shows the green bag. It must name a choice the product has: the whole
+    // option ("Bottle Green") or one part of it ("Red" in "S / Red").
+    const option = blank(r.option);
+    if (option && tabs.Variants) {
+      const choices = library.variants.filter((v) => v.productId === r.product_id && v.option).map((v) => v.option as string);
+      if (!choices.some((c) => photoMatchesOption(option, c))) {
+        errors.push(`${where}: option "${option}" isn't a choice of ${r.product_id} (choices: ${choices.length ? [...new Set(choices)].join(', ') : 'none'}).`);
+      }
+    }
+    library.images.push({ productId: r.product_id, url: r.url, altText: r.alt_text, position, option });
   }
 
   // An active product nobody can buy.

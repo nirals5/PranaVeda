@@ -169,6 +169,13 @@
       "when": 1797441879906,
       "tag": "0023_shop_reservations",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797823595057,
+      "tag": "0024_shop_image_option",
+      "breakpoints": true
     }
   ]
 }

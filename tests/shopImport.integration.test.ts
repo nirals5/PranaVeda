@@ -37,7 +37,7 @@ const library = (over: Partial<ShopLibrary> = {}): ShopLibrary => ({
     { sku: 'VITEST-LEO', productId: 'vitest-leo', option: null, priceCents: 5200, compareAtCents: null, sheetStock: 10, costCents: 2200, supplierSku: 'SK', weightGrams: null, active: true, position: 1 },
     { sku: 'VITEST-OM', productId: 'vitest-om', option: null, priceCents: 5500, compareAtCents: null, sheetStock: 5, costCents: null, supplierSku: null, weightGrams: null, active: true, position: 2 },
   ],
-  images: [{ productId: 'vitest-leo', url: 'https://media.pranaveda.app/shop/vitest-leo.webp', altText: 'Leo', position: 1 }],
+  images: [{ productId: 'vitest-leo', url: 'https://media.pranaveda.app/shop/vitest-leo.webp', altText: 'Leo', position: 1, option: null }],
   ...over,
 });
 

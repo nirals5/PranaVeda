@@ -26,6 +26,13 @@ When you ask Claude to "check the Shop Library copy" or add a product, Claude re
 - **The supplier's name** (SkiD O2): they're credited elsewhere. *(checked)*
 - **Trademarks** in names or text, such as Minecraft; use the supplier's own color name instead (Green Military). *(checked for a short list)*
 
+## Photos (KAN-73)
+
+- Every color a shopper can pick has at least one photo of that color, so picking it shows it. Tag each such photo in the Images tab's `option` column with the color exactly as the Variants tab names it (`Bottle Green`, `Grey`), or just the color part for combined options (`Red` for `S / Red`). *(checked: the option must be one the product has)*
+- Leave `option` blank for photos that fit every color (a size chart, the inside of the bag).
+- Put a color's best photo first among its photos: it becomes the card's thumbnail once the color is picked.
+- `alt_text` names the color too (`Matt Pack Bag in Bottle Green, front`).
+
 ## Claims
 
 - Keep to general wellness (`/terms-of-sale`: our products are not medical treatment). Say what a practice is traditionally used for, not what it cures. No "heals", "cures", "eliminates toxins", "soothes headaches", "calms anxiety" or "prevents injury". *(checked for common words)*

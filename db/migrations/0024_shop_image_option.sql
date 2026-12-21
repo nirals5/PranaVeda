@@ -1,0 +1,1 @@
+ALTER TABLE "shop_product_images" ADD COLUMN "option" text;

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ExternalLink, Minus, Plus, ShoppingBag, X } from 'lucide-react';
 import type { PublicProduct, PublicShop, PublicVariant, WebShop } from '../../api/_lib/shop';
+import { photosFor } from '../../db/shop/photoChoice';
 import type { CartApi } from '../hooks/useCart';
 import { cartCount, checkCart, MAX_QUANTITY } from '../lib/cart';
 
@@ -191,7 +192,9 @@ function ProductCard({ product, open, onToggle, onAddToCart, reserve }: CardProp
   const [chosen, setChosen] = useState<string | null>(null);
   const variant = hasOptions ? product.variants.find((v) => v.sku === chosen) : product.variants[0];
   const canAdd = !!variant && variant.stock !== 'out';
-  const [first] = product.images;
+  // KAN-73: the photos follow the chosen color, in the card and its thumbnail.
+  const photos = photosFor(product.images, variant?.option);
+  const [first] = photos;
   const [reserving, setReserving] = useState(false);
   const [reserved, setReserved] = useState<Reserved | null>(null);
   // Kept here so it stays on screen when the form closes because the item sold out.
@@ -227,14 +230,13 @@ function ProductCard({ product, open, onToggle, onAddToCart, reserve }: CardProp
         {open && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
             <div className="px-4 sm:px-5 pb-6 pt-4 space-y-5 border-t border-stone-200/50">
-              {product.images.length > 0 && (
+              {photos.length > 0 && (
                 <div className="flex gap-3 overflow-x-auto pb-1 -mx-1 px-1">
-                  {product.images.map((image) => (
+                  {photos.map((image) => (
                     <Photo key={image.url} url={image.url} alt={image.alt} className="h-44 sm:h-56 w-auto flex-shrink-0 rounded-2xl object-cover bg-[#F5F3EF]" />
                   ))}
                 </div>
               )}
-              {product.description && <p className="text-[14.5px] text-stone-700 font-sans leading-relaxed whitespace-pre-line max-w-2xl">{product.description}</p>}
 
               {hasOptions && (
                 <div className="space-y-2">
@@ -309,6 +311,9 @@ function ProductCard({ product, open, onToggle, onAddToCart, reserve }: CardProp
                   Add to cart
                 </button>
               )}
+
+              {/* KAN-73: choices and the button come first, the description after. */}
+              {product.description && <p className="text-[14.5px] text-stone-700 font-sans leading-relaxed whitespace-pre-line max-w-2xl">{product.description}</p>}
             </div>
           </motion.div>
         )}
