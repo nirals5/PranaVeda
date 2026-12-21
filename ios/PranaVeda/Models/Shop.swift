@@ -50,6 +50,15 @@ struct ShopProduct: Codable, Hashable, Identifiable, Sendable {
         return own + images.filter { $0.option == nil }
     }
 
+    /// KAN-77: the photo viewer moves through the photos in a loop, and
+    /// says where it is ("3 of 8"), the same as the website.
+    static func step(_ index: Int, by offset: Int, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        return ((index + offset) % count + count) % count
+    }
+
+    static func photoCounter(_ index: Int, count: Int) -> String { "\(index + 1) of \(count)" }
+
     /// The whole option ("Bottle Green") or one part of it ("Red" in "S / Red"), ignoring case and spaces.
     static func photo(_ tag: String, matches option: String) -> Bool {
         func norm(_ s: Substring) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased() }

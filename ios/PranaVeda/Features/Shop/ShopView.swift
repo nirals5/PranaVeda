@@ -18,6 +18,7 @@ struct ShopView: View {
                             if let session = shop.confirming {
                                 OrderConfirmationCard(shop: shop, session: session, signedIn: signedIn)
                             }
+                            // KAN-77: every tile is the same shape, so the grid lines up.
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 14, alignment: .top)], spacing: 18) {
                                 ForEach(catalog.products) { product in
                                     NavigationLink(value: product) { ProductTile(product: product) }.buttonStyle(.plain)
@@ -111,20 +112,73 @@ private struct PriceText: View {
     }
 }
 
+/// KAN-77: a square photo, a name with room kept for two lines, the price,
+/// and a line kept for the stock note, so every tile is the same height.
 private struct ProductTile: View {
     let product: ShopProduct
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ProductPhoto(image: product.images.first).frame(height: 150).frame(maxWidth: .infinity)
-            Text(product.name).font(Theme.itemTitle).foregroundStyle(Theme.ink).lineLimit(2)
+            ProductPhoto(image: product.images.first).aspectRatio(1, contentMode: .fit).frame(maxWidth: .infinity)
+            Text(product.name).font(Theme.itemTitle).foregroundStyle(Theme.ink)
+                .lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
             PriceText(variant: product.variants.first)
-            if let note = stockText(product.stock) {
-                Text(note).labelFont().tracking(0.9).textCase(.uppercase)
-                    .foregroundStyle(product.stock == .out ? Theme.stone500 : Theme.terracotta)
-            }
+            Text(stockText(product.stock) ?? " ").labelFont().tracking(0.9).textCase(.uppercase)
+                .foregroundStyle(product.stock == .out ? Theme.stone500 : Theme.terracotta)
+                .accessibilityHidden(stockText(product.stock) == nil)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// KAN-77: a tapped photo, large, over a dark background. Swipe between
+/// photos, pinch to zoom, and close with the round button in the top right,
+/// which is white with a shadow so it shows on light and dark photos.
+struct PhotoViewer: View {
+    let photos: [ShopImage]
+    @State var index: Int
+    @Environment(\.dismiss) private var dismiss
+    @State private var zoom: CGFloat = 1
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.opacity(0.92).ignoresSafeArea()
+            TabView(selection: $index) {
+                ForEach(Array(photos.enumerated()), id: \.offset) { n, photo in
+                    Group {
+                        if let url = AppConfig.resolve(photo.url) {
+                            AsyncImage(url: url) { phase in
+                                if let picture = phase.image { picture.resizable().scaledToFit() } else { ProgressView().tint(.white) }
+                            }
+                        }
+                    }
+                    .scaleEffect(n == index ? zoom : 1)
+                    .gesture(MagnifyGesture().onChanged { zoom = max(1, min(4, $0.magnification)) }.onEnded { _ in withAnimation { zoom = 1 } })
+                    .accessibilityLabel(photo.alt)
+                    .tag(n)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.vertical, 56)
+            .padding(.horizontal, 8)
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink)
+                    .frame(width: 44, height: 44)
+                    .background(.white, in: Circle())
+                    .shadow(color: .black.opacity(0.3), radius: 5, y: 2)
+            }
+            .accessibilityLabel("Close photo")
+            .padding(16)
+            if photos.count > 1 {
+                Text(ShopProduct.photoCounter(index, count: photos.count))
+                    .font(Theme.bodySmall.weight(.semibold)).foregroundStyle(Theme.ink)
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(.white, in: Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 16)
+            }
+        }
     }
 }
 
@@ -133,6 +187,8 @@ private struct ProductView: View {
     let product: ShopProduct
     @State private var sku: String?
     @State private var added = false
+    @State private var shown = 0
+    @State private var viewing: Int?
 
     private var variant: ShopVariant? { product.variants.first { $0.sku == sku } ?? product.variants.first }
 
@@ -143,15 +199,22 @@ private struct ProductView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     // KAN-73: the photos follow the chosen color.
                     let photos = product.photos(for: variant?.option)
+                    // KAN-77: tap a photo to see it large.
                     if photos.count > 1 {
-                        TabView {
-                            ForEach(photos, id: \.url) { ProductPhoto(image: $0) }
+                        TabView(selection: $shown) {
+                            ForEach(Array(photos.enumerated()), id: \.offset) { n, photo in
+                                ProductPhoto(image: photo).tag(n)
+                                    .onTapGesture { viewing = n }
+                                    .accessibilityAddTraits(.isButton).accessibilityHint("Shows the photo large")
+                            }
                         }
                         .tabViewStyle(.page)
-                        .frame(height: 320)
+                        .aspectRatio(1, contentMode: .fit)
                         .id(variant?.sku) // back to the first photo when the choice changes
                     } else {
-                        ProductPhoto(image: photos.first).frame(height: 320)
+                        ProductPhoto(image: photos.first).aspectRatio(1, contentMode: .fit)
+                            .onTapGesture { if !photos.isEmpty { viewing = 0 } }
+                            .accessibilityAddTraits(photos.isEmpty ? [] : .isButton)
                     }
                     Text(product.name).font(Theme.heading(.title2)).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
                     PriceText(variant: variant)
@@ -189,7 +252,16 @@ private struct ProductView: View {
         }
         .navigationTitle(product.name)
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: Binding(get: { viewing.map { ViewerStart(index: $0) } }, set: { viewing = $0?.index })) { start in
+            PhotoViewer(photos: product.photos(for: variant?.option), index: start.index)
+        }
+        .onChange(of: variant?.sku) { shown = 0 }
     }
+}
+
+private struct ViewerStart: Identifiable {
+    let index: Int
+    var id: Int { index }
 }
 
 struct CartView: View {

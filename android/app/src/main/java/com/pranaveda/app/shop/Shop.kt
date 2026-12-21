@@ -71,6 +71,12 @@ data class ShopProduct(
     }
 
     companion object {
+        /** KAN-77: the photo viewer moves through the photos in a loop, the same as the website. */
+        fun step(index: Int, by: Int, count: Int): Int = if (count <= 0) 0 else ((index + by) % count + count) % count
+
+        /** KAN-77: where the photo viewer is, "3 of 8". */
+        fun photoCounter(index: Int, count: Int): String = "${index + 1} of $count"
+
         /** The whole option ("Bottle Green") or one part of it ("Red" in "S / Red"), ignoring case and spaces. */
         fun photoMatches(tag: String, option: String): Boolean {
             fun norm(s: String) = s.trim().split(Regex("\\s+")).joinToString(" ").lowercase()

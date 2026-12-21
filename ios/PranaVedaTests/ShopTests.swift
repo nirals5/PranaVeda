@@ -185,3 +185,17 @@ struct ShopPhotoTests {
         #expect(!ShopProduct.photo("Green", matches: "Bottle Green"))
     }
 }
+
+// KAN-77: the photo viewer loops through the photos and says where it is.
+struct ShopPhotoViewerTests {
+    @Test func stepsForwardAndBackInALoop() {
+        #expect(ShopProduct.step(0, by: 1, count: 3) == 1)
+        #expect(ShopProduct.step(2, by: 1, count: 3) == 0)
+        #expect(ShopProduct.step(0, by: -1, count: 3) == 2)
+        #expect(ShopProduct.step(0, by: 1, count: 0) == 0)
+    }
+
+    @Test func saysWhichPhotoIsShowing() {
+        #expect(ShopProduct.photoCounter(2, count: 8) == "3 of 8")
+    }
+}

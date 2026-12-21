@@ -250,3 +250,17 @@ class ShopPhotoTest {
         assertFalse(ShopProduct.photoMatches("Green", "Bottle Green"))
     }
 }
+
+// KAN-77: the photo viewer loops through the photos and says where it is.
+class ShopPhotoViewerTest {
+    @Test fun stepsForwardAndBackInALoop() {
+        assertEquals(1, ShopProduct.step(0, 1, 3))
+        assertEquals(0, ShopProduct.step(2, 1, 3))
+        assertEquals(2, ShopProduct.step(0, -1, 3))
+        assertEquals(0, ShopProduct.step(0, 1, 0))
+    }
+
+    @Test fun saysWhichPhotoIsShowing() {
+        assertEquals("3 of 8", ShopProduct.photoCounter(2, 8))
+    }
+}

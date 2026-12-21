@@ -5,6 +5,17 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -206,14 +217,65 @@ private fun ProductTile(product: ShopProduct, onClick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         ProductPhoto(product.images.firstOrNull(), Modifier.fillMaxWidth().aspectRatio(1f))
-        Text(product.name, style = Pv.itemTitle, color = Pv.ink, maxLines = 2)
+        // KAN-77: room for two lines of name and one of stock on every tile, so they line up.
+        Text(product.name, style = Pv.itemTitle, color = Pv.ink, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             from?.let { Text(Money.format(it.priceCents), style = Pv.bodySmall, color = Pv.ink) }
             from?.compareAtCents?.takeIf { it > from.priceCents }?.let {
                 Text(Money.format(it), style = Pv.caption, color = Pv.stone500, textDecoration = TextDecoration.LineThrough)
             }
         }
-        stockText(product.stock)?.let { Text(it, style = Pv.caption, color = if (product.stock == StockState.Out) Pv.terracotta else Pv.stone500) }
+        Text(stockText(product.stock) ?: "", style = Pv.caption, color = if (product.stock == StockState.Out) Pv.terracotta else Pv.stone500)
+    }
+}
+
+/** The round close button on the photo viewer: white with a shadow, so it shows on light and dark photos. */
+@Composable
+private fun RoundButton(icon: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(44.dp)
+            .shadow(5.dp, CircleShape)
+            .clip(CircleShape)
+            .background(Color.White)
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Icon(painterResource(icon), contentDescription = null, tint = Pv.ink, modifier = Modifier.size(22.dp)) }
+}
+
+/**
+ * KAN-77: a tapped photo, large, over a dark background. Swipe between
+ * photos, pinch to zoom, and close with the round button or back.
+ */
+@Composable
+private fun PhotoViewer(photos: List<ShopImage>, start: Int, onClose: () -> Unit) {
+    val pager = rememberPagerState(initialPage = start) { photos.size }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f))) {
+            HorizontalPager(pager, Modifier.fillMaxSize().padding(vertical = 64.dp, horizontal = 8.dp).clip(RoundedCornerShape(24.dp))) { page ->
+                var zoom by remember { mutableFloatStateOf(1f) }
+                val photo = photos[page]
+                SubcomposeAsyncImage(
+                    model = AppConfig.resolve(photo.url),
+                    contentDescription = photo.alt,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(page) { detectTransformGestures { _, _, scale, _ -> zoom = (zoom * scale).coerceIn(1f, 4f) } }
+                        .graphicsLayer { scaleX = zoom; scaleY = zoom },
+                )
+            }
+            RoundButton(R.drawable.ic_close, "Close photo", onClose, Modifier.align(Alignment.TopEnd).padding(16.dp))
+            if (photos.size > 1) {
+                Text(
+                    ShopProduct.photoCounter(pager.currentPage, photos.size),
+                    style = Pv.bodySmall,
+                    color = Pv.ink,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp).clip(CircleShape).background(Color.White).padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
     }
 }
 
@@ -226,8 +288,21 @@ private fun ProductScreen(shop: ShopStore, product: ShopProduct, onViewCart: () 
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // KAN-73: the photo follows the chosen color.
-        ProductPhoto(product.photosFor(variant?.option).firstOrNull(), Modifier.fillMaxWidth().aspectRatio(1f))
+        // KAN-73: the photos follow the chosen color. KAN-77: swipe through
+        // them, and tap one to see it large.
+        val photos = product.photosFor(variant?.option)
+        var viewing by remember(product.id) { mutableStateOf<Int?>(null) }
+        if (photos.size > 1) {
+            val pager = rememberPagerState { photos.size }
+            LaunchedEffect(variant?.option) { pager.scrollToPage(0) }
+            HorizontalPager(pager, Modifier.fillMaxWidth().aspectRatio(1f)) { page ->
+                ProductPhoto(photos[page], Modifier.fillMaxSize().clickable(onClickLabel = "Show the photo large") { viewing = page })
+            }
+            Text(ShopProduct.photoCounter(pager.currentPage, photos.size), style = Pv.caption, color = Pv.stone500, modifier = Modifier.align(Alignment.CenterHorizontally))
+        } else {
+            ProductPhoto(photos.firstOrNull(), Modifier.fillMaxWidth().aspectRatio(1f).clickable(enabled = photos.isNotEmpty(), onClickLabel = "Show the photo large") { viewing = 0 })
+        }
+        viewing?.let { PhotoViewer(photos, it) { viewing = null } }
         Column(Modifier.fillMaxWidth().cardSurface(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(product.name, style = Pv.headingLarge, color = Pv.ink, modifier = Modifier.semantics { heading() })
             variant?.let { v ->
