@@ -83,9 +83,9 @@ describe('the public shop', () => {
   it('sends videos apart from photos, with their poster and place in the strip (KAN-76)', () => {
     const r = rows();
     r.images = [
-      { productId: 'leo-bag', position: 1, url: 'https://media.pranaveda.app/shop/leo-1.webp', altText: 'Leo, front', option: '' },
-      { productId: 'leo-bag', position: 2, url: 'https://media.pranaveda.app/videos/leo.mp4', altText: 'Leo, packed for class', option: '' },
-      { productId: 'leo-bag', position: 3, url: 'https://media.pranaveda.app/shop/leo-2.webp', altText: 'Leo, side', option: '' },
+      { productId: 'leo-bag', position: 1, url: 'https://media.pranaveda.app/shop/leo-1.webp', altText: 'Leo, front', option: null },
+      { productId: 'leo-bag', position: 2, url: 'https://media.pranaveda.app/videos/leo.mp4', altText: 'Leo, packed for class', option: null },
+      { productId: 'leo-bag', position: 3, url: 'https://media.pranaveda.app/shop/leo-2.webp', altText: 'Leo, side', option: null },
     ];
     const leo = publicShop(r).products[0];
     expect(leo.images).toEqual([

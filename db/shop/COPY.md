@@ -1,4 +1,4 @@
-# Shop copy guide (KAN-73, KAN-75)
+# Shop copy guide (KAN-73, KAN-75, KAN-77)
 
 How product names and descriptions are written in the Shop Library (Products tab). The shop sells in the US, and the copy should feel like a high-quality product: calm, clear and accurate.
 
@@ -30,8 +30,14 @@ When you ask Claude to "check the Shop Library copy" or add a product, Claude re
 
 - Every color a shopper can pick has at least one photo of that color, so picking it shows it. Tag each such photo in the Images tab's `option` column with the color exactly as the Variants tab names it (`Bottle Green`, `Grey`), or just the color part for combined options (`Red` for `S / Red`). *(checked: the option must be one the product has)*
 - Leave `option` blank for photos that fit every color (a size chart, the inside of the bag).
-- Put a color's best photo first among its photos: it becomes the card's thumbnail once the color is picked.
+- Put a color's best photo first among its photos: it becomes the large photo once the color is picked.
 - `alt_text` names the color too (`Matt Pack Bag in Bottle Green, front`).
+
+## Photos: main photo, repeats and white strips (KAN-77)
+
+- **The main photo** is the one on the product's card and the first in its pop-up. Type `Yes` in the Images tab's `main` column on one row per product. Choose the product in use (on a shoulder, at the studio, on a hike) where there is one. Leave `main` blank everywhere else; a product with no `Yes` uses its lowest `position`. *(checked: one `Yes` per product, never on a video)*
+- **No repeats.** Each picture appears once per product. *(checked: the dry run warns about the same file listed twice; `npm run shop:photos` also finds the same picture saved under two names)*
+- **No white strips.** A photo shouldn't have white bars along an edge; they show as white lines on its card. `npm run shop:photos -- <sheet.xlsx> --out <dir>` finds them and makes trimmed copies: thin strips are cut off photos with a real background, and products shot on plain white are trimmed and centered on a white square. Upload the copies over the originals with the commands it prints.
 
 ## Claims
 
