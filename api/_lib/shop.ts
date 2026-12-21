@@ -26,7 +26,7 @@ export interface ShopRows {
     typeof schema.shopVariants.$inferSelect,
     'sku' | 'productId' | 'option' | 'priceCents' | 'compareAtCents' | 'stockOnHand' | 'costCents' | 'supplierSku' | 'active' | 'position'
   > & { heldQuantity?: number })[];
-  images: Pick<typeof schema.shopProductImages.$inferSelect, 'productId' | 'position' | 'url' | 'altText'>[];
+  images: Pick<typeof schema.shopProductImages.$inferSelect, 'productId' | 'position' | 'url' | 'altText' | 'option'>[];
 }
 
 export interface PublicVariant {
@@ -42,7 +42,8 @@ export interface PublicProduct {
   name: string;
   category: string;
   description: string | null;
-  images: { url: string; alt: string }[]; // photos only: the cart and the apps use these
+  // option: the choice the photo shows (KAN-73), null for every choice.
+  images: { url: string; alt: string; option: string | null }[]; // photos only: the cart and the apps use these
   videos?: PublicVideo[]; // KAN-76: the website's Shop tab only
   variants: PublicVariant[];
   stock: StockState; // the best of its variants
@@ -96,7 +97,7 @@ export function publicShop(rows: ShopRows): PublicShop {
       const videos: PublicVideo[] = [];
       for (const i of rows.images.filter((i) => i.productId === p.id).sort((a, b) => a.position - b.position)) {
         if (isVideoUrl(i.url)) videos.push({ url: mediaUrl(i.url), alt: i.altText, poster: mediaUrl(i.url.replace(/\.mp4$/i, '-poster.webp')), at: images.length });
-        else images.push({ url: mediaUrl(i.url), alt: i.altText });
+        else images.push({ url: mediaUrl(i.url), alt: i.altText, option: i.option ?? null });
       }
       const stock = variants.reduce<StockState>((best, v) => (RANK[v.stock] > RANK[best] ? v.stock : best), 'out');
       return { id: p.id, name: p.name, category: p.categoryId, description: p.description, images, videos, variants, stock };
@@ -146,7 +147,7 @@ export async function loadShopRows(): Promise<ShopRows> {
       .from(shopVariants)
       .where(inArray(shopVariants.productId, ids)),
     db
-      .select({ productId: shopProductImages.productId, position: shopProductImages.position, url: shopProductImages.url, altText: shopProductImages.altText })
+      .select({ productId: shopProductImages.productId, position: shopProductImages.position, url: shopProductImages.url, altText: shopProductImages.altText, option: shopProductImages.option })
       .from(shopProductImages)
       .where(inArray(shopProductImages.productId, ids)),
   ]);

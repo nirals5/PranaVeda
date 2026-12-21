@@ -17,6 +17,8 @@ enum StockState: String, Codable, Hashable, Sendable {
 struct ShopImage: Codable, Hashable, Sendable {
     let url: String
     let alt: String
+    /// KAN-73: the choice this photo shows ("Bottle Green"); nil fits every choice.
+    var option: String? = nil
 }
 
 struct ShopVariant: Codable, Hashable, Identifiable, Sendable {
@@ -36,6 +38,33 @@ struct ShopProduct: Codable, Hashable, Identifiable, Sendable {
     let images: [ShopImage]
     let variants: [ShopVariant]
     let stock: StockState
+
+    /// KAN-73, the same rules as the website (db/shop/photoChoice.ts): the chosen
+    /// option's own photos first, then the ones for every option; other
+    /// options' photos are left out. Nothing chosen, or a choice with no
+    /// photos of its own: every photo.
+    func photos(for option: String?) -> [ShopImage] {
+        guard let option else { return images }
+        let own = images.filter { $0.option.map { ShopProduct.photo($0, matches: option) } ?? false }
+        if own.isEmpty { return images }
+        return own + images.filter { $0.option == nil }
+    }
+
+    /// KAN-77: the photo viewer moves through the photos in a loop, and
+    /// says where it is ("3 of 8"), the same as the website.
+    static func step(_ index: Int, by offset: Int, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        return ((index + offset) % count + count) % count
+    }
+
+    static func photoCounter(_ index: Int, count: Int) -> String { "\(index + 1) of \(count)" }
+
+    /// The whole option ("Bottle Green") or one part of it ("Red" in "S / Red"), ignoring case and spaces.
+    static func photo(_ tag: String, matches option: String) -> Bool {
+        func norm(_ s: Substring) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased() }
+        let t = norm(Substring(tag))
+        return norm(Substring(option)) == t || option.split(separator: "/").contains { norm($0) == t }
+    }
 }
 
 struct ShopCategory: Codable, Hashable, Identifiable, Sendable {
@@ -164,7 +193,7 @@ enum Cart {
                                    priceCents: line.priceCents, quantity: line.quantity, problem: .gone)
             }
             let problem: LineProblem? = variant.stock == .out ? .soldOut : variant.priceCents != line.priceCents ? .priceChanged : nil
-            return CheckedLine(sku: line.sku, productId: line.productId, name: product.name, option: variant.option, photo: product.images.first,
+            return CheckedLine(sku: line.sku, productId: line.productId, name: product.name, option: variant.option, photo: product.photos(for: variant.option).first,
                                priceCents: variant.priceCents, quantity: line.quantity, problem: problem,
                                priceWasCents: problem == .priceChanged ? line.priceCents : nil)
         }

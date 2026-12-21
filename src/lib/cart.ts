@@ -1,5 +1,6 @@
 import { MAX_LINES, MAX_QUANTITY, cartLineFrom, joinLines, type CartLine } from '../../api/_lib/cartLines';
 import type { PublicShop } from '../../api/_lib/shop';
+import { photosFor } from '../../db/shop/photoChoice';
 
 // The cart's rules (KAN-49), without React or the network. useCart keeps the
 // cart on the device and, when signed in, on the account.
@@ -62,7 +63,7 @@ export function checkCart(cart: Cart, shop: PublicShop): CartCheck {
     const product = shop.products.find((p) => p.variants.some((v) => v.sku === line.sku));
     const variant = product?.variants.find((v) => v.sku === line.sku);
     if (!product || !variant) return { ...line, name: 'No longer available', option: null, photo: null, problem: 'gone' };
-    const base = { ...line, name: product.name, option: variant.option, photo: product.images[0] ?? null, priceCents: variant.priceCents };
+    const base = { ...line, name: product.name, option: variant.option, photo: photosFor(product.images, variant.option)[0] ?? null, priceCents: variant.priceCents };
     if (variant.stock === 'out') return { ...base, problem: 'sold_out' };
     if (variant.priceCents !== line.priceCents) return { ...base, problem: 'price_changed', priceWasCents: line.priceCents };
     return { ...base, problem: null };

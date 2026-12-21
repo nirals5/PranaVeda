@@ -10,7 +10,7 @@ import { useCart } from '../src/hooks/useCart';
 // faked. Until any product is live, the embedded skido2.com store (KAN-37)
 // stays as a stopgap; KAN-41 removes it.
 
-const photo = (id: string, n: number) => ({ url: `https://media.pranaveda.app/shop/${id}-${n}.webp`, alt: `${id} photo ${n}` });
+const photo = (id: string, n: number, option: string | null = null) => ({ url: `https://media.pranaveda.app/shop/${id}-${n}.webp`, alt: `${id} photo ${n}`, option });
 
 const shop = (): PublicShop => ({
   categories: [
@@ -49,6 +49,18 @@ const shop = (): PublicShop => ({
       stock: 'in',
     },
     {
+      id: 'matt-pack',
+      name: 'Matt Pack Bag',
+      category: 'bags',
+      description: 'Spacious and sturdy.',
+      images: [photo('matt-pack', 1), photo('matt-pack', 2, 'Bottle Green'), photo('matt-pack', 3, 'Grey')],
+      variants: [
+        { sku: 'PV-6-green', option: 'Bottle Green', priceCents: 13500, compareAtCents: null, stock: 'in' },
+        { sku: 'PV-6-grey', option: 'Grey', priceCents: 13500, compareAtCents: null, stock: 'in' },
+      ],
+      stock: 'in',
+    },
+    {
       id: 'gone-bag',
       name: 'Sold-out Bag',
       category: 'bags',
@@ -70,6 +82,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/'); // an open product puts ?product= in the link (KAN-77)
 });
 
 const show = async (props: Parameters<typeof ShopView>[0] = {}) => {
@@ -109,7 +122,7 @@ describe('Shop tab', () => {
     expect(document.querySelector('iframe')).toBeNull();
   });
 
-  it('plays a product’s video muted in the open card, in its place among the photos (KAN-76)', async () => {
+  it('plays a product’s video muted in the open product, in its place among the photos (KAN-76)', async () => {
     const withVideo = shop();
     withVideo.products[0].videos = [
       { url: 'https://media.pranaveda.app/videos/leo-bag.mp4', alt: 'Leo bag, packed for class', poster: 'https://media.pranaveda.app/videos/leo-bag-poster.webp', at: 1 },
@@ -118,6 +131,9 @@ describe('Shop tab', () => {
     await show();
     expect(within(card('Leo')).queryByLabelText('Leo bag, packed for class')).toBeNull();
     fireEvent.click(card('Leo'));
+    const thumbs = within(screen.getByRole('group', { name: 'Photos' })).getAllByRole('button');
+    expect(thumbs.map((b) => b.getAttribute('aria-label'))).toEqual(['Show photo 1 of 3', 'Show video: Leo bag, packed for class', 'Show photo 3 of 3']);
+    fireEvent.click(thumbs[1]);
     const video = (await screen.findByLabelText('Leo bag, packed for class')) as HTMLVideoElement;
     expect(video.tagName).toBe('VIDEO');
     expect(video.getAttribute('src')).toBe('https://media.pranaveda.app/videos/leo-bag.mp4');
@@ -125,12 +141,7 @@ describe('Shop tab', () => {
     expect(video.muted).toBe(true);
     expect(video.hasAttribute('playsinline')).toBe(true);
     expect(video.hasAttribute('controls')).toBe(true);
-    const strip = video.parentElement!;
-    expect(Array.from(strip.children).map((el) => el.getAttribute('alt') ?? el.getAttribute('aria-label'))).toEqual([
-      'leo-bag photo 1',
-      'Leo bag, packed for class',
-      'leo-bag photo 2',
-    ]);
+    expect(video.hasAttribute('autoplay')).toBe(false);
   });
 
   it('falls back to the full-size photo if the card size is missing', async () => {
@@ -171,18 +182,113 @@ describe('Shop tab', () => {
     expect(screen.getByText('Leo – Block Style Yoga Bag')).toBeTruthy();
   });
 
-  it('opens a product in place, one at a time, with its description and photos', async () => {
+  // KAN-77: Niral's review before the HikeQueen announcement.
+  it('opens a product in a pop-up over the grid, with its description and photos, and a close button', async () => {
+    await show();
+    const grid = card('Leo').parentElement!;
+    const order = () => Array.from(grid.children).map((el) => el.getAttribute('data-product'));
+    const before = order();
+    fireEvent.click(card('Leo'));
+    const dialog = screen.getByRole('dialog', { name: 'Leo – Block Style Yoga Bag' });
+    expect(within(dialog).getByText('Three pockets.', { exact: false })).toBeTruthy();
+    expect(within(dialog).getByAltText('leo-bag photo 1')).toBeTruthy();
+    // The grid behind it keeps its order and shape.
+    expect(order()).toEqual(before);
+    expect(grid.className).not.toMatch(/dense/);
+    const close = within(dialog).getByRole('button', { name: 'Close' });
+    expect(document.activeElement).toBe(close);
+    fireEvent.click(close);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes the product with Esc or a tap outside it', async () => {
     await show();
     fireEvent.click(card('Leo'));
-    expect(card('Leo').getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByText('Three pockets.', { exact: false })).toBeTruthy();
-    expect(screen.getAllByAltText(/leo-bag photo/)).toHaveLength(3); // card photo + 2 in the open view
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(card('Om T-shirt'));
-    expect(card('Leo').getAttribute('aria-expanded')).toBe('false');
-    expect(card('Om T-shirt').getAttribute('aria-expanded')).toBe('true');
-    fireEvent.click(card('Om T-shirt'));
-    expect(card('Om T-shirt').getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(screen.getByRole('dialog').parentElement!);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('gives an open product its own link, and the back button closes it', async () => {
+    window.history.replaceState(null, '', '/shop');
+    await show();
+    fireEvent.click(card('Leo'));
+    expect(new URL(window.location.href).searchParams.get('product')).toBe('leo-bag');
+    act(() => {
+      window.history.replaceState(null, '', '/shop');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens the product a link names', async () => {
+    window.history.replaceState(null, '', '/shop?product=om-tee');
+    await show();
+    expect(await screen.findByRole('dialog', { name: 'Om T-shirt' })).toBeTruthy();
+    window.history.replaceState(null, '', '/shop');
+  });
+
+  it('keeps the same room for every name and stock note, so the tiles line up', async () => {
+    await show();
+    for (const name of ['Leo', 'Earth', 'Sold-out']) {
+      const tile = card(name);
+      expect(tile.querySelector('.line-clamp-2.min-h-\\[44px\\]')).toBeTruthy();
+      expect(tile.querySelector('.h-\\[22px\\]')).toBeTruthy();
+    }
+  });
+
+  it('enlarges a photo when tapped, steps through the photos, and Esc closes the photo first', async () => {
+    await show();
+    fireEvent.click(card('Leo'));
+    fireEvent.click(screen.getByRole('button', { name: 'Enlarge photo: leo-bag photo 1' }));
+    const viewer = screen.getByRole('dialog', { name: 'Photo viewer' });
+    expect(within(viewer).getByText('1 of 2')).toBeTruthy();
+    expect((within(viewer).getByRole('img') as HTMLImageElement).src).toBe('https://media.pranaveda.app/shop/leo-bag-1.webp');
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Next photo' }));
+    expect(within(viewer).getByText('2 of 2')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(within(viewer).getByText('1 of 2')).toBeTruthy();
+    expect(document.activeElement).toBe(within(viewer).getByRole('button', { name: 'Close photo' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Photo viewer' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Leo – Block Style Yoga Bag' })).toBeTruthy();
+  });
+
+  it('shows one photo only once in the open product', async () => {
+    await show();
+    fireEvent.click(card('Leo'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getAllByAltText(/leo-bag photo/)).toHaveLength(1); // the large photo; thumbnails are decorative
+    expect(within(dialog).getAllByRole('button', { name: /^Show photo/ })).toHaveLength(2);
+  });
+
+  // KAN-73: Niral's change request on the Matt Pack Bag.
+  it('shows the choices before the description', async () => {
+    await show();
+    fireEvent.click(card('Matt Pack Bag'));
+    const choice = screen.getByRole('button', { name: 'Bottle Green' });
+    const description = screen.getByText('Spacious and sturdy.');
+    expect(choice.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows the chosen color in the photos', async () => {
+    await show();
+    fireEvent.click(card('Matt Pack Bag'));
+    const dialog = screen.getByRole('dialog');
+    const large = () => within(dialog).getByRole('button', { name: /^Enlarge photo/ }).getAttribute('aria-label');
+    const count = () => within(dialog).getAllByRole('button', { name: /^Show photo/ }).length;
+    // Nothing chosen: every photo.
+    expect(large()).toBe('Enlarge photo: matt-pack photo 1');
+    expect(count()).toBe(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Bottle Green' }));
+    // The green photo first, then the one for every color; no grey.
+    expect(large()).toBe('Enlarge photo: matt-pack photo 2');
+    expect(count()).toBe(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Grey' }));
+    expect(large()).toBe('Enlarge photo: matt-pack photo 3');
+    expect(count()).toBe(2);
   });
 
   it('needs a size before Add to cart, and never a sold-out one', async () => {
@@ -204,10 +310,9 @@ describe('Shop tab', () => {
     fireEvent.click(card('Leo'));
     fireEvent.click(screen.getByRole('button', { name: 'Add to cart' }));
     expect(onAddToCart).toHaveBeenCalledWith(expect.objectContaining({ id: 'leo-bag' }), expect.objectContaining({ sku: 'PV-1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.click(card('Sold-out'));
-    // Leo's panel may still be animating closed, so look inside the open card.
-    const soldOut = card('Sold-out').parentElement!;
-    expect((within(soldOut).getByRole('button', { name: 'Add to cart' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(screen.getByRole('dialog')).getByRole('button', { name: 'Add to cart' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('has no Add to cart until the cart exists', async () => {

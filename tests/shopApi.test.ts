@@ -49,8 +49,9 @@ const rows = (): ShopRows => ({
     variant('GONE', 'sold-out-bag', { stockOnHand: 0 }),
   ],
   images: [
-    { productId: 'leo-bag', position: 2, url: 'https://media.pranaveda.app/shop/leo-2.webp', altText: 'Leo, side' },
-    { productId: 'leo-bag', position: 1, url: 'https://media.pranaveda.app/shop/leo-1.webp', altText: 'Leo, front' },
+    { productId: 'leo-bag', position: 2, url: 'https://media.pranaveda.app/shop/leo-2.webp', altText: 'Leo, side', option: null },
+    { productId: 'leo-bag', position: 1, url: 'https://media.pranaveda.app/shop/leo-1.webp', altText: 'Leo, front', option: null },
+    { productId: 'om-tee', position: 1, url: 'https://media.pranaveda.app/shop/om-tee-l.webp', altText: 'Om T-shirt, size L', option: 'L' },
   ],
 });
 
@@ -69,22 +70,27 @@ describe('the public shop', () => {
     const shop = publicShop(rows());
     expect(shop.products.map((p) => p.id)).toEqual(['leo-bag', 'om-tee', 'sold-out-bag']);
     expect(shop.products[0].images).toEqual([
-      { url: 'https://media.pranaveda.app/shop/leo-1.webp', alt: 'Leo, front' },
-      { url: 'https://media.pranaveda.app/shop/leo-2.webp', alt: 'Leo, side' },
+      { url: 'https://media.pranaveda.app/shop/leo-1.webp', alt: 'Leo, front', option: null },
+      { url: 'https://media.pranaveda.app/shop/leo-2.webp', alt: 'Leo, side', option: null },
     ]);
+  });
+
+  it('says which choice a photo shows (KAN-73)', () => {
+    const tee = publicShop(rows()).products.find((p) => p.id === 'om-tee')!;
+    expect(tee.images).toEqual([{ url: 'https://media.pranaveda.app/shop/om-tee-l.webp', alt: 'Om T-shirt, size L', option: 'L' }]);
   });
 
   it('sends videos apart from photos, with their poster and place in the strip (KAN-76)', () => {
     const r = rows();
     r.images = [
-      { productId: 'leo-bag', position: 1, url: 'https://media.pranaveda.app/shop/leo-1.webp', altText: 'Leo, front' },
-      { productId: 'leo-bag', position: 2, url: 'https://media.pranaveda.app/videos/leo.mp4', altText: 'Leo, packed for class' },
-      { productId: 'leo-bag', position: 3, url: 'https://media.pranaveda.app/shop/leo-2.webp', altText: 'Leo, side' },
+      { productId: 'leo-bag', position: 1, url: 'https://media.pranaveda.app/shop/leo-1.webp', altText: 'Leo, front', option: null },
+      { productId: 'leo-bag', position: 2, url: 'https://media.pranaveda.app/videos/leo.mp4', altText: 'Leo, packed for class', option: null },
+      { productId: 'leo-bag', position: 3, url: 'https://media.pranaveda.app/shop/leo-2.webp', altText: 'Leo, side', option: null },
     ];
     const leo = publicShop(r).products[0];
     expect(leo.images).toEqual([
-      { url: 'https://media.pranaveda.app/shop/leo-1.webp', alt: 'Leo, front' },
-      { url: 'https://media.pranaveda.app/shop/leo-2.webp', alt: 'Leo, side' },
+      { url: 'https://media.pranaveda.app/shop/leo-1.webp', alt: 'Leo, front', option: null },
+      { url: 'https://media.pranaveda.app/shop/leo-2.webp', alt: 'Leo, side', option: null },
     ]);
     expect(leo.videos).toEqual([
       { url: 'https://media.pranaveda.app/videos/leo.mp4', alt: 'Leo, packed for class', poster: 'https://media.pranaveda.app/videos/leo-poster.webp', at: 1 },

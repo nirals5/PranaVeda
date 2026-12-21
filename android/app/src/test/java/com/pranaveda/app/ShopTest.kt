@@ -9,6 +9,8 @@ import com.pranaveda.app.shop.Money
 import com.pranaveda.app.shop.MY_ORDERS_TITLE
 import com.pranaveda.app.shop.MyOrder
 import com.pranaveda.app.shop.ShopCatalog
+import com.pranaveda.app.shop.ShopImage
+import com.pranaveda.app.shop.ShopProduct
 import com.pranaveda.app.shop.ShopPolicies
 import com.pranaveda.app.shop.ShopVariant
 import com.pranaveda.app.shop.StockState
@@ -208,5 +210,57 @@ class ShopPolicyTest {
     @Test fun linksToTheTermsOfSaleAndShippingAndReturns() {
         assertEquals("${BuildConfig.PV_API_BASE_URL}/terms-of-sale", ShopPolicies.TERMS_OF_SALE)
         assertEquals("${BuildConfig.PV_API_BASE_URL}/shipping-returns", ShopPolicies.SHIPPING_RETURNS)
+    }
+}
+
+// KAN-73: picking a color shows that color's photos, the same cases as the
+// website's tests/shopPhotoChoice.test.ts and the iPhone app's ShopPhotoTests.
+class ShopPhotoTest {
+    private val pack = ShopProduct(
+        id = "matt-pack", name = "Matt Pack Bag",
+        images = listOf(
+            ShopImage("1.webp", "Matt Pack"),
+            ShopImage("2.webp", "Matt Pack, Bottle Green", "Bottle Green"),
+            ShopImage("3.webp", "Matt Pack, Grey", "Grey"),
+            ShopImage("4.webp", "Matt Pack, inside"),
+        ),
+    )
+
+    @Test fun readsThePhotoOption() {
+        val json = """{"url":"2.webp","alt":"Green","option":"Bottle Green"}"""
+        assertEquals("Bottle Green", PvJson.decodeFromString(ShopImage.serializer(), json).option)
+        assertNull(sampleShop().products[0].images[0].option)
+    }
+
+    @Test fun showsEveryPhotoWhenNothingIsChosen() {
+        assertEquals(listOf("1.webp", "2.webp", "3.webp", "4.webp"), pack.photosFor(null).map { it.url })
+    }
+
+    @Test fun showsTheChosenColorFirstAndNoOtherColor() {
+        assertEquals(listOf("2.webp", "1.webp", "4.webp"), pack.photosFor("Bottle Green").map { it.url })
+    }
+
+    @Test fun showsEveryPhotoWhenTheChoiceHasNoneOfItsOwn() {
+        assertEquals(4, pack.photosFor("Black").size)
+    }
+
+    @Test fun matchesTheWholeOptionOrOnePart() {
+        assertTrue(ShopProduct.photoMatches("red", "S / Red"))
+        assertTrue(ShopProduct.photoMatches(" bottle  green", "Bottle Green"))
+        assertFalse(ShopProduct.photoMatches("Green", "Bottle Green"))
+    }
+}
+
+// KAN-77: the photo viewer loops through the photos and says where it is.
+class ShopPhotoViewerTest {
+    @Test fun stepsForwardAndBackInALoop() {
+        assertEquals(1, ShopProduct.step(0, 1, 3))
+        assertEquals(0, ShopProduct.step(2, 1, 3))
+        assertEquals(2, ShopProduct.step(0, -1, 3))
+        assertEquals(0, ShopProduct.step(0, 1, 0))
+    }
+
+    @Test fun saysWhichPhotoIsShowing() {
+        assertEquals("3 of 8", ShopProduct.photoCounter(2, 8))
     }
 }

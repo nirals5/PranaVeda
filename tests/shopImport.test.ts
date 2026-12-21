@@ -64,8 +64,8 @@ describe('Shop Library import', () => {
       { sku: 'TEE-OM-L', productId: 'om-tee', option: 'L', priceCents: 2500, compareAtCents: null, sheetStock: 2, costCents: null, supplierSku: null, weightGrams: null, active: true, position: 3 },
     ]);
     expect(library.images).toEqual([
-      { productId: 'leo-block-bag', url: PHOTO, altText: 'Leo bag, front', position: 1 },
-      { productId: 'leo-block-bag', url: 'https://media.pranaveda.app/shop/leo-block-bag-2.webp', altText: 'Leo bag, pockets', position: 2 },
+      { productId: 'leo-block-bag', url: PHOTO, altText: 'Leo bag, front', position: 1, option: null },
+      { productId: 'leo-block-bag', url: 'https://media.pranaveda.app/shop/leo-block-bag-2.webp', altText: 'Leo bag, pockets', position: 2, option: null },
     ]);
   });
 
@@ -145,6 +145,85 @@ describe('Shop Library import', () => {
   it('needs alt text on every photo, for screen readers', () => {
     const { errors } = parseShopLibrary(sheet({ Images: [{ product_id: 'leo-block-bag', url: PHOTO, alt_text: '', position: '1' }] }));
     expect(errors.some((e) => e.includes('alt_text'))).toBe(true);
+  });
+
+  // KAN-73: a photo can show one choice, so picking a color shows it.
+  describe('photo option column', () => {
+    const tee = (option: string) => ({ product_id: 'om-tee', url: 'https://media.pranaveda.app/shop/om-tee-1.webp', alt_text: 'Om T-shirt', position: '1', option });
+
+    it('tags a photo with a choice the product has', () => {
+      const { library, errors } = parseShopLibrary(sheet({ Images: [tee('L')] }));
+      expect(errors).toEqual([]);
+      expect(library.images[0].option).toBe('L');
+    });
+
+    it('matches one part of a combined option, like Red in "S / Red"', () => {
+      const { errors } = parseShopLibrary(
+        sheet({
+          Variants: [variant(), variant({ sku: 'TEE-S-RED', product_id: 'om-tee', option: 'S / Red' })],
+          Images: [tee('red')],
+        })
+      );
+      expect(errors).toEqual([]);
+    });
+
+    it('refuses a color the product does not have, listing its choices', () => {
+      const { errors } = parseShopLibrary(sheet({ Images: [tee('Bottle Green')] }));
+      expect(errors).toContain('Images row 2: option "Bottle Green" isn\'t a choice of om-tee (choices: M, L).');
+    });
+
+    it('still imports a sheet without the option column', () => {
+      const tabs = sheet();
+      tabs.Images = tabs.Images.map((row) => row.slice(0, 4));
+      const { library, errors } = parseShopLibrary(tabs);
+      expect(errors).toEqual([]);
+      expect(library.images.map((i) => i.option)).toEqual([null, null]);
+    });
+  });
+
+  // KAN-77: Niral picks each product's main photo in the sheet, and the
+  // dry run catches the same photo listed twice.
+  describe('main photo column', () => {
+    const leo = (n: number, extra: Cells = {}) => ({ product_id: 'leo-block-bag', url: `https://media.pranaveda.app/shop/leo-block-bag-${n}.webp`, alt_text: `Leo ${n}`, position: String(n), ...extra });
+
+    it('puts the photo marked Yes first', () => {
+      const { library, errors } = parseShopLibrary(sheet({ Images: [leo(1), leo(2), leo(3, { main: 'Yes' })] }));
+      expect(errors).toEqual([]);
+      const sorted = [...library.images].sort((x, y) => x.position - y.position).map((i) => i.altText);
+      expect(sorted).toEqual(['Leo 3', 'Leo 1', 'Leo 2']);
+    });
+
+    it('takes yes in any case, and leaves the order alone when no row is marked', () => {
+      expect(parseShopLibrary(sheet({ Images: [leo(1), leo(2, { main: 'yes' })] })).errors).toEqual([]);
+      const { library } = parseShopLibrary(sheet({ Images: [leo(1), leo(2)] }));
+      expect(library.images.map((i) => i.position)).toEqual([1, 2]);
+    });
+
+    it('refuses two main photos for one product, a video, or another word', () => {
+      expect(parseShopLibrary(sheet({ Images: [leo(1, { main: 'Yes' }), leo(2, { main: 'Yes' })] })).errors).toContain(
+        'Images rows 2, 3: leo-block-bag has more than one main photo. Keep Yes on one row.'
+      );
+      const video = { product_id: 'leo-block-bag', url: 'https://media.pranaveda.app/videos/leo.mp4', alt_text: 'Leo video', position: '2', main: 'Yes' };
+      expect(parseShopLibrary(sheet({ Images: [leo(1), video] })).errors).toContain("Images row 3: a video can't be the main photo; mark a photo instead.");
+      expect(parseShopLibrary(sheet({ Images: [leo(1, { main: 'first' })] })).errors).toContain('Images row 2: main "first" must be Yes or blank.');
+    });
+
+    it('still imports a sheet without the main column', () => {
+      const tabs = sheet();
+      tabs.Images = tabs.Images.map((row) => row.slice(0, 5));
+      expect(parseShopLibrary(tabs).errors).toEqual([]);
+    });
+
+    it('reads a Google Sheets export with blank columns after the last one', () => {
+      const tabs = sheet();
+      tabs.Images = tabs.Images.map((row) => [...row.slice(0, 4), '', '', '', '']);
+      expect(parseShopLibrary(tabs).errors).toEqual([]);
+    });
+
+    it('warns when a product lists the same photo twice', () => {
+      const { warnings } = parseShopLibrary(sheet({ Images: [leo(1), { ...leo(1), position: '2' }] }));
+      expect(warnings).toContain(`Images row 3: leo-block-bag already shows this photo in row 2 (${PHOTO}). Delete one of the rows.`);
+    });
   });
 
   it('refuses a sale price that is not below the old price', () => {

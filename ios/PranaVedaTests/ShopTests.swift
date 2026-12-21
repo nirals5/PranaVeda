@@ -147,3 +147,55 @@ struct ShopPolicyTests {
         #expect(ShopPolicies.shippingReturns == AppConfig.apiBaseURL.appending(path: "shipping-returns"))
     }
 }
+
+// KAN-73: picking a color shows that color's photos, the same cases as the
+// website's tests/shopPhotoChoice.test.ts.
+struct ShopPhotoTests {
+    private let pack = ShopProduct(
+        id: "matt-pack", name: "Matt Pack Bag", category: "bags", description: nil,
+        images: [
+            ShopImage(url: "1.webp", alt: "Matt Pack"),
+            ShopImage(url: "2.webp", alt: "Matt Pack, Bottle Green", option: "Bottle Green"),
+            ShopImage(url: "3.webp", alt: "Matt Pack, Grey", option: "Grey"),
+            ShopImage(url: "4.webp", alt: "Matt Pack, inside"),
+        ],
+        variants: [], stock: .inStock)
+
+    @Test func readsThePhotoOption() throws {
+        let json = #"{"url":"2.webp","alt":"Green","option":"Bottle Green"}"#
+        #expect(try JSONDecoder().decode(ShopImage.self, from: Data(json.utf8)).option == "Bottle Green")
+        #expect(try sampleShop().products[0].images[0].option == nil)
+    }
+
+    @Test func showsEveryPhotoWhenNothingIsChosen() {
+        #expect(pack.photos(for: nil).map(\.url) == ["1.webp", "2.webp", "3.webp", "4.webp"])
+    }
+
+    @Test func showsTheChosenColorFirstAndNoOtherColor() {
+        #expect(pack.photos(for: "Bottle Green").map(\.url) == ["2.webp", "1.webp", "4.webp"])
+    }
+
+    @Test func showsEveryPhotoWhenTheChoiceHasNoneOfItsOwn() {
+        #expect(pack.photos(for: "Black").count == 4)
+    }
+
+    @Test func matchesTheWholeOptionOrOnePart() {
+        #expect(ShopProduct.photo("red", matches: "S / Red"))
+        #expect(ShopProduct.photo(" bottle  green", matches: "Bottle Green"))
+        #expect(!ShopProduct.photo("Green", matches: "Bottle Green"))
+    }
+}
+
+// KAN-77: the photo viewer loops through the photos and says where it is.
+struct ShopPhotoViewerTests {
+    @Test func stepsForwardAndBackInALoop() {
+        #expect(ShopProduct.step(0, by: 1, count: 3) == 1)
+        #expect(ShopProduct.step(2, by: 1, count: 3) == 0)
+        #expect(ShopProduct.step(0, by: -1, count: 3) == 2)
+        #expect(ShopProduct.step(0, by: 1, count: 0) == 0)
+    }
+
+    @Test func saysWhichPhotoIsShowing() {
+        #expect(ShopProduct.photoCounter(2, count: 8) == "3 of 8")
+    }
+}

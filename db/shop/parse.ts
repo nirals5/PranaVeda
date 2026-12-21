@@ -3,6 +3,7 @@
 // are recorded with it. Pure: no files, no database.
 
 import { copyProblems } from './copy.js';
+import { photoMatchesOption } from './photoChoice.js';
 
 export type Tabs = Record<string, string[][]>;
 
@@ -40,6 +41,7 @@ export interface Image {
   url: string;
   altText: string;
   position: number;
+  option: string | null; // KAN-73: the color (or other choice) the photo shows; null for every choice
 }
 
 export interface ShopLibrary {
@@ -61,8 +63,13 @@ export const HEADERS = {
   Categories: ['category_id', 'name', 'sort_order'],
   Products: ['product_id', 'name', 'category_id', 'description', 'active', 'sort_order'],
   Variants: ['sku', 'product_id', 'option', 'price', 'compare_at_price', 'stock', 'cost', 'supplier_sku', 'weight_grams', 'active'],
-  Images: ['product_id', 'url', 'alt_text', 'position'],
+  Images: ['product_id', 'url', 'alt_text', 'position', 'option', 'main'],
 } as const;
+
+// Columns added later, at the end, that a sheet may still leave out (blank in
+// every row): option (KAN-73), then main (KAN-77). A sheet can stop after any
+// of them.
+const OPTIONAL_LAST: Partial<Record<keyof typeof HEADERS, number>> = { Images: 2 };
 
 type Tab = keyof typeof HEADERS;
 type Row<T extends Tab> = Record<(typeof HEADERS)[T][number], string> & { line: number };
@@ -134,8 +141,9 @@ export function parseShopLibrary(tabs: Tabs): ParseResult {
     }
     const expected = HEADERS[tab] as readonly string[];
     const header = (grid[0] ?? []).map((h) => h.trim());
-    while (header.length > expected.length && header[header.length - 1] === '') header.pop();
-    if (header.join('|') !== expected.join('|')) {
+    while (header.length && header[header.length - 1] === '') header.pop(); // blank cells after the last column
+    const allowed = Array.from({ length: (OPTIONAL_LAST[tab] ?? 0) + 1 }, (_, k) => expected.slice(0, expected.length - k).join('|'));
+    if (!allowed.includes(header.join('|'))) {
       errors.push(`${tab}: columns are [${header.join(', ')}], expected [${expected.join(', ')}].`);
       return [];
     }
@@ -261,6 +269,8 @@ export function parseShopLibrary(tabs: Tabs): ParseResult {
 
   // Images
   const imageKeys = new Set<string>();
+  const seenUrls = new Map<string, number>(); // product#url → first row
+  const mains = new Map<string, { line: number; image: Image }[]>(); // product → rows marked main
   for (const r of rows('Images')) {
     const where = `Images row ${r.line}`;
     if (tabs.Products && !productIds.has(r.product_id)) errors.push(`${where}: unknown product "${r.product_id}".`);
@@ -275,7 +285,37 @@ export function parseShopLibrary(tabs: Tabs): ParseResult {
     const key = `${r.product_id}#${position}`;
     if (imageKeys.has(key)) errors.push(`${where}: ${r.product_id} already has a photo at position ${position}.`);
     imageKeys.add(key);
-    library.images.push({ productId: r.product_id, url: r.url, altText: r.alt_text, position });
+    // KAN-73: a photo can belong to one choice, so picking "Bottle Green"
+    // shows the green bag. It must name a choice the product has: the whole
+    // option ("Bottle Green") or one part of it ("Red" in "S / Red").
+    const option = blank(r.option);
+    if (option && tabs.Variants) {
+      const choices = library.variants.filter((v) => v.productId === r.product_id && v.option).map((v) => v.option as string);
+      if (!choices.some((c) => photoMatchesOption(option, c))) {
+        errors.push(`${where}: option "${option}" isn't a choice of ${r.product_id} (choices: ${choices.length ? [...new Set(choices)].join(', ') : 'none'}).`);
+      }
+    }
+    // KAN-77: the same file twice shows the same photo twice.
+    const urlKey = `${r.product_id}#${r.url}`;
+    if (seenUrls.has(urlKey)) warnings.push(`${where}: ${r.product_id} already shows this photo in row ${seenUrls.get(urlKey)} (${r.url}). Delete one of the rows.`);
+    else seenUrls.set(urlKey, r.line);
+    // KAN-77: "Yes" in main picks the photo the product's card shows.
+    const image: Image = { productId: r.product_id, url: r.url, altText: r.alt_text, position, option };
+    const main = r.main.trim();
+    if (main && !/^yes$/i.test(main)) errors.push(`${where}: main "${main}" must be Yes or blank.`);
+    else if (main && isVideoUrl(r.url)) errors.push(`${where}: a video can't be the main photo; mark a photo instead.`);
+    else if (main) mains.set(r.product_id, [...(mains.get(r.product_id) ?? []), { line: r.line, image }]);
+    library.images.push(image);
+  }
+
+  // The main photo goes first: before the lowest position of its product.
+  for (const [productId, marked] of mains) {
+    if (marked.length > 1) {
+      errors.push(`Images rows ${marked.map((m) => m.line).join(', ')}: ${productId} has more than one main photo. Keep Yes on one row.`);
+      continue;
+    }
+    const own = library.images.filter((i) => i.productId === productId);
+    marked[0].image.position = Math.min(...own.map((i) => i.position)) - 1;
   }
 
   // A video can't stand in for the card's photo.
