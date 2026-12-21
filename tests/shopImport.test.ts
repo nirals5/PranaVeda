@@ -181,6 +181,51 @@ describe('Shop Library import', () => {
     });
   });
 
+  // KAN-77: Niral picks each product's main photo in the sheet, and the
+  // dry run catches the same photo listed twice.
+  describe('main photo column', () => {
+    const leo = (n: number, extra: Cells = {}) => ({ product_id: 'leo-block-bag', url: `https://media.pranaveda.app/shop/leo-block-bag-${n}.webp`, alt_text: `Leo ${n}`, position: String(n), ...extra });
+
+    it('puts the photo marked Yes first', () => {
+      const { library, errors } = parseShopLibrary(sheet({ Images: [leo(1), leo(2), leo(3, { main: 'Yes' })] }));
+      expect(errors).toEqual([]);
+      const sorted = [...library.images].sort((x, y) => x.position - y.position).map((i) => i.altText);
+      expect(sorted).toEqual(['Leo 3', 'Leo 1', 'Leo 2']);
+    });
+
+    it('takes yes in any case, and leaves the order alone when no row is marked', () => {
+      expect(parseShopLibrary(sheet({ Images: [leo(1), leo(2, { main: 'yes' })] })).errors).toEqual([]);
+      const { library } = parseShopLibrary(sheet({ Images: [leo(1), leo(2)] }));
+      expect(library.images.map((i) => i.position)).toEqual([1, 2]);
+    });
+
+    it('refuses two main photos for one product, a video, or another word', () => {
+      expect(parseShopLibrary(sheet({ Images: [leo(1, { main: 'Yes' }), leo(2, { main: 'Yes' })] })).errors).toContain(
+        'Images rows 2, 3: leo-block-bag has more than one main photo. Keep Yes on one row.'
+      );
+      const video = { product_id: 'leo-block-bag', url: 'https://media.pranaveda.app/videos/leo.mp4', alt_text: 'Leo video', position: '2', main: 'Yes' };
+      expect(parseShopLibrary(sheet({ Images: [leo(1), video] })).errors).toContain("Images row 3: a video can't be the main photo; mark a photo instead.");
+      expect(parseShopLibrary(sheet({ Images: [leo(1, { main: 'first' })] })).errors).toContain('Images row 2: main "first" must be Yes or blank.');
+    });
+
+    it('still imports a sheet without the main column', () => {
+      const tabs = sheet();
+      tabs.Images = tabs.Images.map((row) => row.slice(0, 5));
+      expect(parseShopLibrary(tabs).errors).toEqual([]);
+    });
+
+    it('reads a Google Sheets export with blank columns after the last one', () => {
+      const tabs = sheet();
+      tabs.Images = tabs.Images.map((row) => [...row.slice(0, 4), '', '', '', '']);
+      expect(parseShopLibrary(tabs).errors).toEqual([]);
+    });
+
+    it('warns when a product lists the same photo twice', () => {
+      const { warnings } = parseShopLibrary(sheet({ Images: [leo(1), { ...leo(1), position: '2' }] }));
+      expect(warnings).toContain(`Images row 3: leo-block-bag already shows this photo in row 2 (${PHOTO}). Delete one of the rows.`);
+    });
+  });
+
   it('refuses a sale price that is not below the old price', () => {
     for (const compare of ['20', '25']) {
       const { errors } = parseShopLibrary(sheet({ Variants: [variant({ sku: 'TEE', product_id: 'om-tee', price: '25', compare_at_price: compare })] }));

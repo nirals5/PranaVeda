@@ -15,6 +15,7 @@
     "food:import": "tsx db/food/import.ts",
     "practice:import": "tsx db/practice/import.ts",
     "shop:import": "tsx db/shop/import.ts",
+    "shop:photos": "tsx db/shop/photo-check.ts",
     "shop:seed": "tsx db/shop/seed-from-skido2.ts",
     "usage:summary": "tsx db/usage/summary.ts",
     "android:beta": "tsx scripts/android-beta.ts"
@@ -52,6 +53,7 @@
     "esbuild": "^0.25.0",
     "exceljs": "^4.4.0",
     "jsdom": "^26.1.0",
+    "sharp": "^0.34.5",
     "supertest": "^7.3.1",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
