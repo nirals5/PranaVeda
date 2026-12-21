@@ -42,13 +42,15 @@ export default function App() {
   const [shopReturn] = useState(() => {
     try {
       const q = new URLSearchParams(window.location.search);
-      return { order: q.get('shop_order'), cart: q.get('shop') === 'cart' };
+      // KAN-77: /shop and a product's own link (?product=<id>) open the Shop tab too.
+      const linked = window.location.pathname.replace(/\/+$/, '') === '/shop' || q.has('product');
+      return { order: q.get('shop_order'), cart: q.get('shop') === 'cart', linked };
     } catch {
-      return { order: null, cart: false };
+      return { order: null, cart: false, linked: false };
     }
   });
   const [currentView, setCurrentView] = useState<TabView>(() =>
-    shopReturn.order || shopReturn.cart ? 'shop' : 'coach'
+    shopReturn.order || shopReturn.cart || shopReturn.linked ? 'shop' : 'coach'
   );
   useEffect(() => {
     if (!shopReturn.order && !shopReturn.cart) return;
