@@ -121,6 +121,30 @@ describe('Shop tab', () => {
     expect(document.querySelector('iframe')).toBeNull();
   });
 
+  it('plays a product’s video muted in the open card, in its place among the photos (KAN-76)', async () => {
+    const withVideo = shop();
+    withVideo.products[0].videos = [
+      { url: 'https://media.pranaveda.app/videos/leo-bag.mp4', alt: 'Leo bag, packed for class', poster: 'https://media.pranaveda.app/videos/leo-bag-poster.webp', at: 1 },
+    ];
+    respond = ok(withVideo);
+    await show();
+    expect(within(card('Leo')).queryByLabelText('Leo bag, packed for class')).toBeNull();
+    fireEvent.click(card('Leo'));
+    const video = (await screen.findByLabelText('Leo bag, packed for class')) as HTMLVideoElement;
+    expect(video.tagName).toBe('VIDEO');
+    expect(video.getAttribute('src')).toBe('https://media.pranaveda.app/videos/leo-bag.mp4');
+    expect(video.getAttribute('poster')).toBe('https://media.pranaveda.app/videos/leo-bag-poster.webp');
+    expect(video.muted).toBe(true);
+    expect(video.hasAttribute('playsinline')).toBe(true);
+    expect(video.hasAttribute('controls')).toBe(true);
+    const strip = video.parentElement!;
+    expect(Array.from(strip.children).map((el) => el.getAttribute('alt') ?? el.getAttribute('aria-label'))).toEqual([
+      'leo-bag photo 1',
+      'Leo bag, packed for class',
+      'leo-bag photo 2',
+    ]);
+  });
+
   it('falls back to the full-size photo if the card size is missing', async () => {
     await show();
     const img = within(card('Leo')).getByRole('img') as HTMLImageElement;
