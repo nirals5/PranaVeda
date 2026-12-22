@@ -224,6 +224,25 @@ describe('Shop Library import', () => {
       const { warnings } = parseShopLibrary(sheet({ Images: [leo(1), { ...leo(1), position: '2' }] }));
       expect(warnings).toContain(`Images row 3: leo-block-bag already shows this photo in row 2 (${PHOTO}). Delete one of the rows.`);
     });
+
+    // KAN-79: a thumbnail column for people, e.g. =IMAGE(B2), is skipped.
+    it('skips a preview column wherever it sits', () => {
+      const tabs = sheet({ Images: [leo(1), leo(2, { main: 'Yes' })] });
+      const withPreview = (at: number, label: string) => tabs.Images.map((row, i) => [...row.slice(0, at), i === 0 ? label : '', ...row.slice(at)]);
+      for (const [at, label] of [[2, 'preview'], [0, 'Preview'], [6, 'PREVIEW']] as const) {
+        const { library, errors } = parseShopLibrary({ ...tabs, Images: withPreview(at, label) });
+        expect(errors).toEqual([]);
+        const first = [...library.images].sort((x, y) => x.position - y.position)[0];
+        expect(first.altText).toBe('Leo 2');
+        expect(first.url).toBe('https://media.pranaveda.app/shop/leo-block-bag-2.webp');
+      }
+    });
+
+    it('still refuses any other extra column', () => {
+      const tabs = sheet();
+      tabs.Images = tabs.Images.map((row, i) => [...row.slice(0, 2), i === 0 ? 'thumbnail' : '', ...row.slice(2)]);
+      expect(parseShopLibrary(tabs).errors[0]).toMatch(/^Images: columns are \[product_id, url, thumbnail/);
+    });
   });
 
   it('refuses a sale price that is not below the old price', () => {

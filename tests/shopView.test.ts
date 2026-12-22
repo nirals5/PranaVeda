@@ -122,6 +122,55 @@ describe('Shop tab', () => {
     expect(document.querySelector('iframe')).toBeNull();
   });
 
+  // KAN-80: arrows at the ends of the thumbnail strip show that it scrolls.
+  it('shows arrows on the thumbnail strip only where there are more thumbnails', async () => {
+    const left = new WeakMap<Element, number>();
+    const strip = (el: Element) => el.getAttribute('aria-label') === 'Photos';
+    const restore = [
+      ['scrollWidth', { get(this: Element) { return strip(this) ? 600 : 0; } }],
+      ['clientWidth', { get(this: Element) { return strip(this) ? 300 : 0; } }],
+      ['scrollLeft', { get(this: Element) { return left.get(this) ?? 0; }, set(this: Element, v: number) { left.set(this, Math.max(0, Math.min(300, v))); } }],
+    ].map(([key, desc]) => {
+      const before = Object.getOwnPropertyDescriptor(Element.prototype, key as string);
+      Object.defineProperty(Element.prototype, key as string, { configurable: true, ...(desc as PropertyDescriptor) });
+      return () => (before ? Object.defineProperty(Element.prototype, key as string, before) : delete (Element.prototype as unknown as Record<string, unknown>)[key as string]);
+    });
+    try {
+      await show();
+      fireEvent.click(card('Leo'));
+      const dialog = screen.getByRole('dialog');
+      const group = within(dialog).getByRole('group', { name: 'Photos' });
+      expect(within(dialog).getByRole('button', { name: 'More photos' })).toBeTruthy();
+      expect(within(dialog).queryByRole('button', { name: 'Earlier photos' })).toBeNull();
+      expect(within(group).queryByRole('button', { name: 'More photos' })).toBeNull();
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'More photos' }));
+      expect(group.scrollLeft).toBe(240);
+      fireEvent.scroll(group);
+      expect(within(dialog).getByRole('button', { name: 'Earlier photos' })).toBeTruthy();
+      expect(within(dialog).getByRole('button', { name: 'More photos' })).toBeTruthy();
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'More photos' }));
+      fireEvent.scroll(group);
+      expect(group.scrollLeft).toBe(300);
+      expect(within(dialog).queryByRole('button', { name: 'More photos' })).toBeNull();
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Earlier photos' }));
+      fireEvent.scroll(group);
+      expect(group.scrollLeft).toBe(60);
+    } finally {
+      restore.forEach((undo) => undo());
+    }
+  });
+
+  it('shows no strip arrows when every thumbnail fits', async () => {
+    await show();
+    fireEvent.click(card('Leo'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: 'More photos' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Earlier photos' })).toBeNull();
+  });
+
   it('plays a product’s video muted in the open product, in its place among the photos (KAN-76)', async () => {
     const withVideo = shop();
     withVideo.products[0].videos = [
