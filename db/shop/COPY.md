@@ -1,4 +1,4 @@
-# Shop copy guide (KAN-73, KAN-75, KAN-77)
+# Shop copy guide (KAN-73, KAN-75, KAN-77, KAN-79)
 
 How product names and descriptions are written in the Shop Library (Products tab). The shop sells in the US, and the copy should feel like a high-quality product: calm, clear and accurate.
 
@@ -39,6 +39,7 @@ When you ask Claude to "check the Shop Library copy" or add a product, Claude re
 - **The main photo** is the one on the product's card and the first in its pop-up. Type `Yes` in the Images tab's `main` column on one row per product. Choose the product in use (on a shoulder, at the studio, on a hike) where there is one. Leave `main` blank everywhere else; a product with no `Yes` uses its lowest `position`. *(checked: one `Yes` per product, never on a video)*
 - **No repeats.** Each picture appears once per product. *(checked: the dry run warns about the same file listed twice; `npm run shop:photos` also finds the same picture saved under two names)*
 - **No white strips.** A photo shouldn't have white bars along an edge; they show as white lines on its card. `npm run shop:photos -- <sheet.xlsx> --out <dir>` finds them and makes trimmed copies: thin strips are cut off photos with a real background, and products shot on plain white are trimmed and centered on a white square. Upload the copies over the originals with the commands it prints.
+- **Thumbnails (KAN-79).** The Images tab's `preview` column shows each row's photo, `=IMAGE(B2)` (a video shows its `-poster.webp` still), so you can spot repeats and pick the main photo by eye. It's for looking only: the import skips any column named `preview`, wherever it sits. The formula is filled down to row 400, so a new row gets its thumbnail on its own; past that, copy it down. The first time, Google Sheets asks to **Allow access** to outside images (on a desktop browser); until then the cells show `#REF!`.
 
 ## Claims
 

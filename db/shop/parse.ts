@@ -71,6 +71,9 @@ export const HEADERS = {
 // of them.
 const OPTIONAL_LAST: Partial<Record<keyof typeof HEADERS, number>> = { Images: 2 };
 
+// Any tab may have a column headed "preview" (any case) that the import skips.
+const PREVIEW = /^preview$/i;
+
 type Tab = keyof typeof HEADERS;
 type Row<T extends Tab> = Record<(typeof HEADERS)[T][number], string> & { line: number };
 
@@ -140,7 +143,11 @@ export function parseShopLibrary(tabs: Tabs): ParseResult {
       return [];
     }
     const expected = HEADERS[tab] as readonly string[];
-    const header = (grid[0] ?? []).map((h) => h.trim());
+    // A "preview" column (KAN-79) is only for people looking at the sheet,
+    // e.g. =IMAGE(B2) thumbnails, so it can sit anywhere and is skipped.
+    const raw = (grid[0] ?? []).map((h) => h.trim());
+    const keep = raw.map((_, i) => i).filter((i) => !PREVIEW.test(raw[i]));
+    const header = keep.map((i) => raw[i]);
     while (header.length && header[header.length - 1] === '') header.pop(); // blank cells after the last column
     const allowed = Array.from({ length: (OPTIONAL_LAST[tab] ?? 0) + 1 }, (_, k) => expected.slice(0, expected.length - k).join('|'));
     if (!allowed.includes(header.join('|'))) {
@@ -153,7 +160,7 @@ export function parseShopLibrary(tabs: Tabs): ParseResult {
       .filter(({ cells }) => cells.some((c) => c.trim() !== ''))
       .map(({ cells, line }) => {
         const row = { line } as Row<T>;
-        expected.forEach((h, i) => ((row as Record<string, unknown>)[h] = (cells[i] ?? '').trim()));
+        expected.forEach((h, i) => ((row as Record<string, unknown>)[h] = (cells[keep[i]] ?? '').trim()));
         return row;
       });
   };
