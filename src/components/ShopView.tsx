@@ -416,6 +416,71 @@ function ProductTile({
 const ROUND_BUTTON =
   "flex items-center justify-center w-11 h-11 rounded-full bg-white/95 text-[#2D3436] border border-stone-900/10 shadow-[0_2px_10px_rgba(0,0,0,0.3)] cursor-pointer hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8A79A5]";
 
+// KAN-80: the row of thumbnails under the large photo scrolls sideways when
+// there are more than fit. A round arrow at an end, over a soft fade, shows
+// there are more that way; it hides once that end is reached. A tap moves the
+// row by most of its width; swiping and trackpads still work.
+function ThumbStrip({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ before: false, after: false });
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const before = el.scrollLeft > 1;
+    const after = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setMore((m) => (m.before === before && m.after === after ? m : { before, after }));
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    window.addEventListener("resize", measure);
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    resize?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", measure);
+      window.removeEventListener("resize", measure);
+      resize?.disconnect();
+    };
+  }, [measure]);
+  const move = (direction: 1 | -1) => {
+    const el = ref.current;
+    if (!el) return;
+    const by = Math.round(el.clientWidth * 0.8) * direction;
+    if (typeof el.scrollBy === "function") el.scrollBy({ left: by, behavior: "smooth" });
+    else el.scrollLeft += by;
+  };
+  const arrow = (direction: 1 | -1) => (
+    <div
+      className={`absolute inset-y-0 ${direction === 1 ? "right-0 justify-end bg-gradient-to-l" : "left-0 justify-start bg-gradient-to-r"} from-[#F3EEE6] via-[#F3EEE6]/85 to-transparent w-14 flex items-center pointer-events-none`}
+    >
+      <button
+        type="button"
+        onClick={() => move(direction)}
+        aria-label={direction === 1 ? "More photos" : "Earlier photos"}
+        className="pointer-events-auto flex items-center justify-center w-8 h-8 rounded-full bg-white text-[#2D3436] border border-stone-900/10 shadow-[0_2px_8px_rgba(0,0,0,0.22)] cursor-pointer hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8A79A5]"
+      >
+        {direction === 1 ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+      </button>
+    </div>
+  );
+  return (
+    <div className="relative">
+      <div
+        ref={ref}
+        className="flex gap-2 overflow-x-auto p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        role="group"
+        aria-label="Photos"
+      >
+        {children}
+      </div>
+      {more.before && arrow(-1)}
+      {more.after && arrow(1)}
+    </div>
+  );
+}
+
 type Media =
   | { kind: "photo"; url: string; alt: string }
   | { kind: "video"; video: PublicVideo };
@@ -653,11 +718,7 @@ function ProductDialog({
               )}
             </div>
             {media.length > 1 && (
-              <div
-                className="flex gap-2 overflow-x-auto p-0.5"
-                role="group"
-                aria-label="Photos"
-              >
+              <ThumbStrip>
                 {media.map((m, i) => (
                   <button
                     key={m.kind === "photo" ? m.url : m.video.url}
@@ -690,7 +751,7 @@ function ProductDialog({
                     )}
                   </button>
                 ))}
-              </div>
+              </ThumbStrip>
             )}
           </div>
 
