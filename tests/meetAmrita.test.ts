@@ -55,7 +55,7 @@ describe('the welcome', () => {
   it('offers talking, typing and a short practice', () => {
     const onStart = vi.fn();
     render(createElement(MeetAmrita, { onStart }));
-    fireEvent.click(screen.getByRole('button', { name: 'Talk to Amrita' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Talk to Amrita' })[0]);
     fireEvent.click(screen.getByRole('button', { name: /prefer to type/ }));
     fireEvent.click(screen.getByRole('button', { name: /5-minute practice/ }));
     expect(onStart.mock.calls.map(([s]) => s)).toEqual(['voice', 'text', 'quick']);

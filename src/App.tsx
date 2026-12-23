@@ -11,6 +11,7 @@ import WellnessInsight from './components/WellnessInsight';
 import CoachingDashboard from './components/CoachingDashboard';
 import { browserSend, usage } from './lib/usage';
 import AmritaChat from './components/AmritaChat';
+import FirstPractice from './components/FirstPractice';
 import MeetAmrita, { MeetAmritaBar, PickUpPractice } from './components/MeetAmrita';
 import { askAboutNextTime, isNewVisitor, practiceToPickUp, type MeetingStart } from './lib/meeting';
 import DoshaProfileView from './components/DoshaProfileView';
@@ -195,6 +196,7 @@ export default function App() {
     saved: savedPractices.length,
   });
   const [byVoice, setByVoice] = useState(false);
+  const [guided, setGuided] = useState<'first' | 'again' | null>(null);
   const handleMeet = (start: MeetingStart) => {
     setByVoice(start === 'voice');
     startMeeting(start);
@@ -263,6 +265,9 @@ export default function App() {
   const handleOpenRitual = (result: RecommendationResult) => {
     setCurrentResult(result);
     setActivePracticeId(`temp_${Date.now()}`);
+    // Someone's first practice is guided, one pose at a time (KAN-85). With a
+    // heart-rate device connected it's the full page, which records it.
+    setGuided(practiceLog.length === 0 && !heart.bpm ? 'first' : null);
   };
 
   // Handle Bookmarks Management
@@ -293,6 +298,7 @@ export default function App() {
   };
 
   const handleSelectSavedPractice = (practice: SavedPractice) => {
+    setGuided(null);
     setCurrentResult(practice.result);
     setActivePracticeId(practice.id);
     setInputValue(practice.query);
@@ -436,6 +442,18 @@ export default function App() {
               exit={{ opacity: 0, y: -15 }}
               className="w-full"
             >
+              {guided ? (
+                <FirstPractice
+                  result={currentResult}
+                  first={guided === 'first'}
+                  startMuted={voiceMuted}
+                  isSaved={isResultSaved()}
+                  onToggleSave={handleToggleSave}
+                  onComplete={logPractice}
+                  onRateFeeling={rateFeeling}
+                  onLeave={leavePractice}
+                />
+              ) : (
               <CoachingDashboard
                 result={currentResult}
                 onBack={leavePractice}
@@ -446,6 +464,7 @@ export default function App() {
                 onRateFeeling={rateFeeling}
                 heart={heart}
               />
+              )}
             </motion.div>
           )}
 
@@ -526,7 +545,10 @@ export default function App() {
                 <PickUpPractice
                   title={pickUp.title}
                   minutes={pickUp.result.yogaPractice.durationMinutes}
-                  onRepeat={() => handleOpenRitual(pickUp.result!)}
+                  onRepeat={() => {
+                    handleOpenRitual(pickUp.result!);
+                    setGuided(heart.bpm ? null : 'again');
+                  }}
                   onCheckIn={() => handleConsultCoach(`I'm back. Last time I did "${pickUp.title}". I'd like to try something new today.`)}
                 />
               )}

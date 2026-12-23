@@ -63,6 +63,14 @@ describe('a first meeting', () => {
     }
   });
 
+  it('leaves principles, which speak of doshas, off a first practice', async () => {
+    const cited = (id: string) => ({ ...breath('answered'), content: breath('answered').content.map((c) => ({ ...c, input: { ...c.input, principleId: id } })) });
+    // The model hears about an unknown principle only where one was passed on.
+    const reply = async (meeting?: boolean) => JSON.stringify((await run({ meeting, messages }, [cited('PR99'), done])).calls[1].messages.at(-1));
+    expect(await reply()).toContain('PR99');
+    expect(await reply(true)).not.toContain('PR99');
+  });
+
   it('changes nothing in any other conversation', async () => {
     const { calls, cards } = await run({ messages }, [breath(), done]);
     expect(cards).toHaveLength(1);

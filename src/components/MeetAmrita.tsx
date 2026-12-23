@@ -1,107 +1,132 @@
 import { useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
-import { ArrowRight, Keyboard, Mic, Play } from 'lucide-react';
+import { useReducedMotion } from 'motion/react';
+import { ArrowRight, Mic, Play } from 'lucide-react';
 import type { MeetingStart } from '../lib/meeting';
+import Bloom from './Bloom';
 
-// The home screen for someone new (KAN-85): who Amrita is, what the first
-// conversation is like, and the ways to begin.
+// The home screen for someone new (KAN-85): a welcome from Amrita with one
+// clear thing to do, then how she can help and what will happen.
 
-const SIZE = 168;
-const PETALS = ['#FFFFFF', '#FBEDE9', '#E8E1F2', '#DFE8FA', '#DDF5EE', '#FFFFFF'];
-
-// Six soft petals that open and close at the pace of a slow breath.
-function AmritaBloom() {
+// Opens and closes at the pace of a slow breath.
+function Breathing({ size }: { size: number }) {
   const still = useReducedMotion() ?? false;
-  const [open, setOpen] = useState(0.6);
+  const [open, setOpen] = useState(0.7);
   useEffect(() => {
     if (still) return;
     setOpen(1);
     const t = window.setInterval(() => setOpen((o) => (o > 0.7 ? 0.45 : 1)), 5000);
     return () => window.clearInterval(t);
   }, [still]);
-  const petal = SIZE * 0.5;
+  return <Bloom size={size} open={open} seconds={5} />;
+}
+
+const HELPS = [
+  {
+    pose: 'legs_up_the_wall',
+    say: "“I can’t switch off at night.”",
+    get: 'A few slow, resting poses and an easy breath to end the day with.',
+  },
+  {
+    pose: 'cat_cow',
+    say: '“My back is stiff from sitting.”',
+    get: 'Gentle movement for your back, chosen around any injury you mention.',
+  },
+  {
+    pose: 'accomplished_pose',
+    say: '“I do yoga, but I keep skipping days.”',
+    get: 'A practice that fits the time you really have, and a companion who picks up where you left off.',
+  },
+];
+
+const STEPS = [
+  ['You talk', "Amrita asks what brings you here, how you've been, and anything about your health to keep in mind. Skip any question."],
+  ['You practice', 'She chooses something short and gentle and guides you through it, pose by pose, with her voice.'],
+  ['She remembers', 'Tell her how it felt. Next time, she starts from what she knows about you.'],
+];
+
+function TalkButton({ onStart }: { onStart: (start: MeetingStart) => void }) {
   return (
-    <div className="relative" style={{ width: SIZE, height: SIZE }} aria-hidden="true">
-      {PETALS.map((tint, i) => {
-        const angle = (i / PETALS.length) * Math.PI * 2;
-        return (
-          <motion.div
-            key={i}
-            className="absolute rounded-full mix-blend-multiply"
-            style={{
-              width: petal,
-              height: petal,
-              left: (SIZE - petal) / 2,
-              top: (SIZE - petal) / 2,
-              background: `radial-gradient(circle at 50% 40%, ${tint}, #C4B4DC)`,
-              opacity: 0.6,
-            }}
-            initial={false}
-            animate={{ x: Math.cos(angle) * SIZE * 0.22 * open, y: Math.sin(angle) * SIZE * 0.22 * open, scale: 0.8 + 0.2 * open }}
-            transition={{ duration: still ? 0 : 5, ease: [0.45, 0, 0.55, 1] }}
-          />
-        );
-      })}
-    </div>
+    <button
+      onClick={() => onStart('voice')}
+      className="flex items-center justify-center gap-3 min-h-[58px] w-full sm:w-auto px-10 rounded-full bg-[#71608E] hover:bg-[#5F5079] text-white text-[18px] font-sans font-semibold shadow-[0_10px_28px_rgba(113,96,142,0.28)] transition-colors cursor-pointer"
+    >
+      <Mic className="w-5 h-5" aria-hidden /> Talk to Amrita
+    </button>
   );
 }
 
-const EXPECT = [
-  ['A few questions', "What brings you here, how you've been feeling, and anything about your health she should keep in mind."],
-  ['At your pace', 'It takes about 5 minutes. Skip any question, or stop whenever you like.'],
-  ['Then a first practice', 'A short, gentle practice chosen from what you shared.'],
-];
+const LINK =
+  'min-h-[44px] px-3 inline-flex items-center gap-1.5 text-[15px] font-sans text-[#71608E] hover:text-[#2D3436] underline underline-offset-4 decoration-[#8A79A5]/50 transition-colors cursor-pointer';
 
 export default function MeetAmrita({ onStart }: { onStart: (start: MeetingStart) => void }) {
   return (
-    <section aria-labelledby="meet-amrita" className="flex flex-col items-center w-full max-w-3xl text-center pt-2 sm:pt-6 pb-10">
-      <AmritaBloom />
+    <div className="flex flex-col items-center w-full max-w-5xl pb-10">
+      <section aria-labelledby="meet-amrita" className="flex flex-col items-center text-center w-full pt-1 sm:pt-4">
+        <Breathing size={136} />
+        <h1 id="meet-amrita" className="mt-3 text-[44px] sm:text-[60px] font-serif font-normal text-[#2D3436] tracking-tight leading-tight">
+          Meet Amrita
+        </h1>
+        <p className="mt-1 text-lg sm:text-xl font-serif italic text-[#71608E]">Your personal Yoga and Ayurveda companion</p>
+        <p className="mt-4 text-[17px] sm:text-xl text-stone-700 font-sans leading-relaxed max-w-xl text-balance">
+          Tell me how you&rsquo;ve been feeling. I&rsquo;ll listen, get to know you, and guide you through a short practice that suits you today.
+        </p>
+        <div className="mt-6 flex flex-col items-center w-full max-w-sm sm:max-w-none">
+          <TalkButton onStart={onStart} />
+          <button onClick={() => onStart('text')} className={`${LINK} mt-1.5`}>
+            I&rsquo;d prefer to type
+          </button>
+          <p className="text-[14px] text-stone-600 font-sans">About 5 minutes to get to know you. No account needed.</p>
+        </div>
+      </section>
 
-      <h1 id="meet-amrita" className="mt-6 text-[44px] sm:text-[60px] font-serif font-normal text-[#2D3436] tracking-tight leading-tight">
-        Meet Amrita
-      </h1>
-      <p className="mt-1 text-lg sm:text-xl font-serif italic text-[#71608E]">Your personal Yoga and Ayurveda companion</p>
-      <p className="mt-5 text-base sm:text-lg text-stone-700 font-sans leading-relaxed max-w-xl text-balance">
-        Before we begin, I&rsquo;d love to get to know you: what you&rsquo;re looking for, how you&rsquo;re feeling, and what wellness means to you.
-      </p>
+      <section aria-labelledby="how-she-helps" className="w-full mt-14 sm:mt-20">
+        <h2 id="how-she-helps" className="font-serif text-[28px] sm:text-[36px] leading-tight text-[#2D3436] text-center text-balance">
+          Come as you are
+        </h2>
+        <ul className="mt-6 sm:mt-8 grid gap-8 sm:gap-6 sm:grid-cols-3">
+          {HELPS.map(({ pose, say, get }) => (
+            <li key={pose}>
+              <img src={`/poses_with_background/web/${pose}.webp`} alt="" loading="lazy" className="w-full aspect-[3/2] object-cover rounded-2xl bg-[#E8E1F2]" />
+              <p className="mt-3 font-serif text-[20px] leading-snug text-[#2D3436]">{say}</p>
+              <p className="mt-1 text-[15px] leading-relaxed text-stone-600 font-sans">{get}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
 
-      <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 w-full max-w-sm sm:max-w-none">
-        <button
-          onClick={() => onStart('voice')}
-          className="flex items-center justify-center gap-2.5 min-h-[52px] px-8 rounded-full bg-[#71608E] hover:bg-[#5F5079] text-white text-base font-sans font-semibold shadow-[0_10px_28px_rgba(113,96,142,0.28)] transition-colors cursor-pointer"
-        >
-          <Mic className="w-[18px] h-[18px]" aria-hidden /> Talk to Amrita
-        </button>
-        <button
-          onClick={() => onStart('text')}
-          className="flex items-center justify-center gap-2.5 min-h-[52px] px-8 rounded-full bg-white/70 hover:bg-white border border-[#8A79A5]/35 text-[#2D3436] text-base font-sans font-semibold transition-colors cursor-pointer"
-        >
-          <Keyboard className="w-[18px] h-[18px] text-[#71608E]" aria-hidden /> I&rsquo;d prefer to type
+      <section aria-labelledby="what-to-expect" className="w-full mt-14 sm:mt-20 border-t border-[#8A79A5]/20 pt-10 sm:grid sm:grid-cols-[1fr_2fr] sm:gap-12">
+        <h2 id="what-to-expect" className="font-serif text-[28px] sm:text-[36px] leading-tight text-[#2D3436] text-balance">
+          Your first visit
+        </h2>
+        <ol className="mt-5 sm:mt-1 space-y-6">
+          {STEPS.map(([title, text], i) => (
+            <li key={title} className="flex gap-4">
+              <span aria-hidden className="font-serif text-[22px] leading-7 text-[#71608E] w-5 flex-shrink-0">
+                {i + 1}
+              </span>
+              <div>
+                <h3 className="font-sans font-semibold text-[17px] leading-7 text-[#2D3436]">{title}</h3>
+                <p className="text-[15px] leading-relaxed text-stone-600 font-sans max-w-md">{text}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <div className="mt-12 flex flex-col items-center w-full max-w-sm sm:max-w-none">
+        <TalkButton onStart={onStart} />
+        <button onClick={() => onStart('quick')} className={`${LINK} mt-1.5`}>
+          Short on time? Go straight to a 5-minute practice
         </button>
       </div>
-      <button
-        onClick={() => onStart('quick')}
-        className="mt-3 min-h-[44px] px-3 inline-flex items-center gap-1.5 text-[15px] font-sans text-[#71608E] hover:text-[#2D3436] underline underline-offset-4 decoration-[#8A79A5]/50 transition-colors cursor-pointer"
-      >
-        Short on time? Try a 5-minute practice <ArrowRight className="w-3.5 h-3.5" aria-hidden />
-      </button>
 
-      <dl className="mt-10 grid gap-6 sm:gap-8 sm:grid-cols-3 text-left w-full border-t border-[#8A79A5]/20 pt-8">
-        {EXPECT.map(([title, text]) => (
-          <div key={title}>
-            <dt className="font-serif text-lg text-[#2D3436]">{title}</dt>
-            <dd className="mt-1 text-[14px] leading-relaxed text-stone-600 font-sans">{text}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <p className="mt-8 text-[13px] leading-relaxed text-stone-600 font-sans max-w-xl">
+      <p className="mt-8 text-[13px] leading-relaxed text-stone-600 font-sans max-w-xl text-center">
         Amrita is an AI companion, not a doctor. We don&rsquo;t keep your conversation: it stays in this browser and is sent only so she can reply.{' '}
         <a href="/privacy" className="text-[#71608E] underline underline-offset-2">
           Privacy policy
         </a>
       </p>
-    </section>
+    </div>
   );
 }
 

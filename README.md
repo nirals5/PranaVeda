@@ -52,11 +52,12 @@ The website's top navigation has three items ([KAN-71](https://tanvirsha.atlassi
 The first visit to the website ([KAN-85](https://tanvirsha.atlassian.net/browse/KAN-85)), from arriving to a first practice and back again. Website only for now.
 
 - **Who sees it:** someone with no conversation, profile, practice or saved ritual on this browser, who has never signed in on it (`isNewVisitor` in `src/lib/meeting.ts`). Everyone else keeps the usual home screen. New visitors also see a bar above the Shop that leads here.
-- **Welcome** (`src/components/MeetAmrita.tsx`): Talk to Amrita, I'd prefer to type, or a 5-minute practice. The daily insight isn't fetched on this screen.
+- **Welcome** (`src/components/MeetAmrita.tsx`): one main button, Talk to Amrita, with typing just below it. Under that, how she can help, what happens on a first visit, and a quiet link to a 5-minute practice. The daily insight isn't fetched on this screen.
 - **Conversation:** her opening is written in the app, so it is instant and sends nothing. From the first answer, each chat message carries `meeting: true` until she gives a practice or they press New. The server then adds the First meeting section to her prompt (`meetingPrompt` in `api/index.ts`).
 - **Safety:** in a first meeting a practice card is refused until she marks the health question as answered or skipped (`meetingRefusal`), and she has no dosha result to give.
+- **First practice** (`src/components/FirstPractice.tsx`): Begin practice opens a guided flow instead of the full ritual page: why it was chosen, one pose at a time with her voice, then the breath, then "How do you feel now?". The steps and timings are in `src/lib/guidedPractice.ts`; the length shown is the real one. The screen stays on where the browser allows it. It is used while the practice log is empty and when repeating the first practice, but not with a heart-rate device connected, because the full page records that.
 - **Afterwards:** back from the first practice she asks, once, what they'd like next time. On a later day, during their first three days of practice, the home screen offers the last practice again.
-- **Tests:** `tests/meetAmrita.test.ts` and `tests/meetingChat.test.ts`.
+- **Tests:** `tests/meetAmrita.test.ts`, `tests/firstPractice.test.ts` and `tests/meetingChat.test.ts`.
 
 ## Features: practice calendar, connectors, wearables, and location
 

@@ -1253,7 +1253,7 @@ How to do it:
 - If they describe symptoms that sound serious, new or worsening, suggest seeing a doctor instead of offering a practice for them.
 - Record what they share with update_wellness_profile as you go.
 
-Finish with create_ritual: about 5 minutes (never more than 10, or than the time they have), gentle, 2 or 3 simple poses and an easy breath, suited to what they told you. Give the card everyday wording too. If poses don't suit them, use suggest_breathwork. After the card, say in one or two sentences why you chose it, and that you would like to hear how it felt afterwards.\n`;
+Finish with create_ritual: about 5 minutes counting the poses and the breath together (never more than 10, or than the time they have), gentle, 2 or 3 simple poses that flow easily from one to the next, and an easy breath, suited to what they told you. This is their first practice with you, so make it feel chosen for them. Everything on the card is in everyday words: a plain title, a summary that speaks to them ("you") and says in two sentences what you heard and why this suits it, a short note on any pose where something they told you matters, and primaryEnergy as two or three ordinary words for how they are now ("Tired but wired"), never a dosha or an element. If poses don't suit them, use suggest_breathwork. After the card, say in one or two sentences why you chose it, and that you would like to hear how it felt afterwards.\n`;
 }
 
 const MEETING_PRACTICE_TOOLS = new Set(['create_ritual', 'suggest_breathwork']);
@@ -2126,6 +2126,8 @@ export function registerChatRoute(app: import('express').Express, client: Anthro
           let isError = false;
           const foodProblem = FOOD_CHECKED_TOOLS.has(block.name) ? foodRejection(foodHitsIn(block.input, food, notFood)) : undefined;
 
+          // Principles speak of doshas, which a first practice leaves out.
+          if (firstMeeting && MEETING_PRACTICE_TOOLS.has(block.name)) delete (block.input as any)?.principleId;
           const tooEarly = firstMeeting ? meetingRefusal(block.name, block.input) : undefined;
 
           if (tooEarly) {
