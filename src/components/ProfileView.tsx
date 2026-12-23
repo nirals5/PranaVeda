@@ -399,7 +399,7 @@ function UsageCountsSwitch() {
           Share anonymous usage counts
         </p>
         <p className="text-[13.5px] text-stone-600 font-sans leading-relaxed">
-          Counts of when PranaVeda is opened, a message is sent, or a practice starts and finishes, so we can see what helps. Never what you say or practise, and never tied to your account.{' '}
+          Counts of when PranaVeda is opened, a message is sent, or a practice starts and finishes, and on this website, visits and the Shop products opened, so we can see what helps. Never what you say or practise, and never tied to your account.{' '}
           <a href="/privacy" className="underline underline-offset-2 hover:text-[#71608E]">
             Privacy
           </a>

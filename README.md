@@ -456,6 +456,15 @@ Server endpoints:
 - **`/api/sync/*`:** profile, practice-log, saved-ritual, and places-and-calendar-link sync (`api/sync.ts`).
 - **Shared code:** lives in `api/_lib/`, and relative imports under `api/` must end in `.js`. Vercel runs these files as native ES modules, where an import without the extension fails at the first request.
 
+### Website visits (KAN-84)
+
+Visits to the website are counted with [Vercel Web Analytics](https://vercel.com/docs/analytics), without cookies. To see them, open the project in Vercel, then **Analytics**: visitors, pages, referrers, countries and devices. The Hobby plan includes 50,000 page views a month and shows the last month.
+
+- **What is sent** (`src/lib/visits.ts`): only `/`, `/shop` and `/shop/<product id>`, for a product opened in the Shop. That last one is a name for the report; the product's real link is `/shop?product=<id>`. Every screen other than the Shop counts as `/`. The script's own address tracking is off, and a last check drops anything after the page, such as a checkout session. `/admin/orders`, `/link/alexa` and the plain pages (`/privacy` and so on) aren't counted.
+- **Off** with "Share anonymous usage counts" in the profile, like the usage counts (KAN-32). Nothing is sent in local development.
+- **WhatsApp** and other apps often don't say where a visitor came from, so those visits show without a referrer.
+- The usage counts (KAN-32: opens, chats, practices) are separate, in our own database: `npm run usage:summary`.
+
 ### Practice catalog API
 
 `GET /api/catalog` returns the poses and breathwork patterns Amrita composes rituals from, for clients that do not carry their own copy (the planned iOS and Android apps). Every image is a full address.
