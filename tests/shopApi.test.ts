@@ -93,8 +93,11 @@ describe('the public shop', () => {
       { url: 'https://media.pranaveda.app/shop/leo-2.webp', alt: 'Leo, side', option: null },
     ]);
     expect(leo.videos).toEqual([
-      { url: 'https://media.pranaveda.app/videos/leo.mp4', alt: 'Leo, packed for class', poster: 'https://media.pranaveda.app/videos/leo-poster.webp', at: 1 },
+      { url: 'https://media.pranaveda.app/videos/leo.mp4', alt: 'Leo, packed for class', poster: 'https://media.pranaveda.app/videos/leo-poster.webp', at: 1, option: null },
     ]);
+    // KAN-81: a video says which choice it shows, like a photo.
+    r.images[1].option = 'Grey';
+    expect(publicShop(r).products[0].videos![0].option).toBe('Grey');
     expect(publicShop(r).products.find((p) => p.id === 'om-tee')!.videos).toEqual([]);
     vi.stubEnv('SHOP_MEDIA_BASE', '/shop-media/');
     try {

@@ -22,3 +22,18 @@ export function photosFor<T extends { option?: string | null }>(images: T[], var
   if (!own.length) return images;
   return [...own, ...images.filter((i) => !i.option)];
 }
+
+// KAN-81: the videos to show, on the website. Same tags as photos, except
+// that a choice with no video of its own never shows another choice's. A
+// video's `at` counts all the product's photos before it (`all`); here it's
+// counted again among the photos showing (`shown`, from photosFor).
+export function videosFor<V extends { at: number; option?: string | null }, P>(
+  videos: V[] | undefined,
+  all: P[],
+  shown: P[],
+  variantOption: string | null | undefined
+): V[] {
+  return (videos ?? [])
+    .filter((v) => !variantOption || !v.option || photoMatchesOption(v.option, variantOption))
+    .map((v) => ({ ...v, at: all.slice(0, v.at).filter((p) => shown.includes(p)).length }));
+}

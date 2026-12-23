@@ -338,6 +338,21 @@ describe('Shop tab', () => {
     expect(count()).toBe(2);
   });
 
+  it('shows only the chosen color’s video, in its place among that color’s photos (KAN-81)', async () => {
+    const s = shop();
+    const bag = s.products.find((p) => p.id === 'matt-pack')!;
+    bag.images = [photo('matt-pack', 1, 'Grey'), photo('matt-pack', 2, 'Grey'), photo('matt-pack', 3, 'Bottle Green'), photo('matt-pack', 4, 'Bottle Green')];
+    const video = (name: string, at: number, option: string) => ({ url: `https://media.pranaveda.app/videos/${name}.mp4`, alt: `The bag in ${option}`, poster: `https://media.pranaveda.app/videos/${name}-poster.webp`, at, option });
+    bag.videos = [video('grey', 1, 'Grey'), video('green', 3, 'Bottle Green')];
+    respond = ok(s);
+    await show();
+    fireEvent.click(card('Matt Pack Bag'));
+    const thumbs = () => within(screen.getByRole('group', { name: 'Photos' })).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    expect(thumbs()).toEqual(['Show photo 1 of 3', 'Show video: The bag in Bottle Green', 'Show photo 3 of 3']);
+    fireEvent.click(screen.getByRole('button', { name: 'Grey' }));
+    expect(thumbs()).toEqual(['Show photo 1 of 3', 'Show video: The bag in Grey', 'Show photo 3 of 3']);
+  });
+
   it('starts on the first size in stock, so Add to cart works straight away, and never a sold-out one (KAN-78)', async () => {
     const onAddToCart = vi.fn();
     await show({ onAddToCart });

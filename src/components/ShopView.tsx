@@ -18,7 +18,7 @@ import type {
   PublicVideo,
   WebShop,
 } from "../../api/_lib/shop";
-import { photosFor } from "../../db/shop/photoChoice";
+import { photosFor, videosFor } from "../../db/shop/photoChoice";
 import type { CartApi } from "../hooks/useCart";
 import { cartCount, checkCart, MAX_QUANTITY } from "../lib/cart";
 
@@ -621,9 +621,12 @@ function ProductDialog({
     ? product.variants.find((v) => v.sku === chosen)
     : product.variants[0];
   const canAdd = !!variant && variant.stock !== "out";
-  // KAN-73: the photos follow the chosen color.
+  // KAN-73, KAN-81: the photos and videos follow the chosen color.
   const photos = photosFor(product.images, variant?.option);
-  const media = mediaOf(photos, product.videos);
+  const media = mediaOf(
+    photos,
+    videosFor(product.videos, product.images, photos, variant?.option),
+  );
   const [shown, setShown] = useState(0);
   const [viewing, setViewing] = useState<number | null>(null);
   const [reserving, setReserving] = useState(false);
