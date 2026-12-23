@@ -56,6 +56,7 @@ export interface PublicVideo {
   alt: string;
   poster: string;
   at: number;
+  option?: string | null; // KAN-81: the choice it shows, as for photos
 }
 
 export interface PublicShop {
@@ -96,7 +97,7 @@ export function publicShop(rows: ShopRows): PublicShop {
       const images: PublicProduct['images'] = [];
       const videos: PublicVideo[] = [];
       for (const i of rows.images.filter((i) => i.productId === p.id).sort((a, b) => a.position - b.position)) {
-        if (isVideoUrl(i.url)) videos.push({ url: mediaUrl(i.url), alt: i.altText, poster: mediaUrl(i.url.replace(/\.mp4$/i, '-poster.webp')), at: images.length });
+        if (isVideoUrl(i.url)) videos.push({ url: mediaUrl(i.url), alt: i.altText, poster: mediaUrl(i.url.replace(/\.mp4$/i, '-poster.webp')), at: images.length, option: i.option ?? null });
         else images.push({ url: mediaUrl(i.url), alt: i.altText, option: i.option ?? null });
       }
       const stock = variants.reduce<StockState>((best, v) => (RANK[v.stock] > RANK[best] ? v.stock : best), 'out');

@@ -32,6 +32,7 @@ When you ask Claude to "check the Shop Library copy" or add a product, Claude re
 - Leave `option` blank for photos that fit every color (a size chart, the inside of the bag).
 - Put first in the Variants tab the color that photo 1 shows: the website and the apps start on the first color in stock, so the product opens on a color that matches its main photo.
 - Put a color's best photo first among its photos: it becomes the large photo once the color is picked.
+- Tag a video the same way (KAN-81): a video of one color gets that color in `option`, and shows only for it, at its `position` among that color's photos. Leave it blank for a video that fits every color.
 - `alt_text` names the color too (`Matt Pack Bag in Bottle Green, front`).
 
 ## Photos: main photo, repeats and white strips (KAN-77)
