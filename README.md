@@ -47,6 +47,17 @@ The website's top navigation has three items ([KAN-71](https://tanvirsha.atlassi
 - **Amrita** no longer points website visitors to an Explore tab for the explore-only poses (the website sends `client: 'web'` with each chat; in the apps she still mentions Library → Explore); she says they're best learned with a teacher and offers a catalog pose that prepares for one.
 - **Tests:** `tests/tabBar.test.ts` (each nav state) and `tests/mainNav.test.ts` (which account item, the returning mark, what counts as a completed assessment); the prompt check is in `tests/catalogFromDb.test.ts`.
 
+## Meet Amrita (KAN-85)
+
+The first visit to the website ([KAN-85](https://tanvirsha.atlassian.net/browse/KAN-85)), from arriving to a first practice and back again. Website only for now.
+
+- **Who sees it:** someone with no conversation, profile, practice or saved ritual on this browser, who has never signed in on it (`isNewVisitor` in `src/lib/meeting.ts`). Everyone else keeps the usual home screen. New visitors also see a bar above the Shop that leads here.
+- **Welcome** (`src/components/MeetAmrita.tsx`): Talk to Amrita, I'd prefer to type, or a 5-minute practice. The daily insight isn't fetched on this screen.
+- **Conversation:** her opening is written in the app, so it is instant and sends nothing. From the first answer, each chat message carries `meeting: true` until she gives a practice or they press New. The server then adds the First meeting section to her prompt (`meetingPrompt` in `api/index.ts`).
+- **Safety:** in a first meeting a practice card is refused until she marks the health question as answered or skipped (`meetingRefusal`), and she has no dosha result to give.
+- **Afterwards:** back from the first practice she asks, once, what they'd like next time. On a later day, during their first three days of practice, the home screen offers the last practice again.
+- **Tests:** `tests/meetAmrita.test.ts` and `tests/meetingChat.test.ts`.
+
 ## Features: practice calendar, connectors, wearables, and location
 
 Everything below lives under **Profile → Connectors** (Profile is in the top navigation once signed in, or always where accounts are off; otherwise Sign up / Sign in → Continue as guest; see [Main navigation](#main-navigation-kan-71)). The Profile header shows the name and constitution Amrita has learned, or "Guest". Where accounts are switched on it also holds sign-in (see [Accounts and sync](#accounts-and-sync-optional-off-by-default)); the connectors below work the same signed in or out.

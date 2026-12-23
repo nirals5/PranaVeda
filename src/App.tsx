@@ -11,6 +11,8 @@ import WellnessInsight from './components/WellnessInsight';
 import CoachingDashboard from './components/CoachingDashboard';
 import { browserSend, usage } from './lib/usage';
 import AmritaChat from './components/AmritaChat';
+import MeetAmrita, { MeetAmritaBar, PickUpPractice } from './components/MeetAmrita';
+import { askAboutNextTime, isNewVisitor, practiceToPickUp, type MeetingStart } from './lib/meeting';
 import DoshaProfileView from './components/DoshaProfileView';
 import ShopView from './components/ShopView';
 import { useAmritaChat } from './hooks/useAmritaChat';
@@ -24,7 +26,7 @@ import { useProfileSync } from './hooks/useProfileSync';
 import { usePracticeSync } from './hooks/usePracticeSync';
 import { useSavedRituals } from './hooks/useSavedRituals';
 import { useCart } from './hooks/useCart';
-import { usePracticeLog } from './hooks/usePracticeLog';
+import { localDateKey, usePracticeLog } from './hooks/usePracticeLog';
 import { useExternalCalendar, describeCalendar } from './hooks/useExternalCalendar';
 import FreeTimeNudge from './components/FreeTimeNudge';
 import ProfileOfferBar from './components/ProfileOfferBar';
@@ -139,7 +141,7 @@ export default function App() {
   }, []);
   // Places and the calendar link, on the account once the user turns that on.
   const connectionsSync = useConnectionsSync(auth, place, calendar);
-  const { items: chatItems, profile, replaceProfile, isStreaming, sendMessage, resetConversation, voiceMuted, toggleVoiceMuted } = useAmritaChat(
+  const { items: chatItems, profile, replaceProfile, isStreaming, sendMessage, resetConversation, meeting, startMeeting, askNextTime, hadConversation, voiceMuted, toggleVoiceMuted, stopSpeaking } = useAmritaChat(
     calendarContext,
     healthContext,
     locationContext,
@@ -181,6 +183,37 @@ export default function App() {
   });
   // Bookmarked rituals: on this device, and in the account while signed in.
   const { saved: savedPractices, save: saveRitual, remove: removeSavedRitual } = useSavedRituals(auth);
+  // Meet Amrita (KAN-85): the home screen for someone new, and a way in from
+  // the Shop, where shared links land.
+  const newVisitor = isNewVisitor({
+    signedOut: auth.status === 'guest',
+    signedInBefore: returning,
+    items: chatItems,
+    hadConversation,
+    profile,
+    practices: practiceLog.length,
+    saved: savedPractices.length,
+  });
+  const [byVoice, setByVoice] = useState(false);
+  const handleMeet = (start: MeetingStart) => {
+    setByVoice(start === 'voice');
+    startMeeting(start);
+    setCurrentResult(null);
+    setCurrentView('coach');
+    setShowHome(false);
+  };
+  // Back from the first practice, she asks what they'd like next time; back on
+  // a later day, the home screen offers that practice again.
+  const leavePractice = () => {
+    setCurrentResult(null);
+    if (askAboutNextTime(practiceLog, chatItems, localDateKey(new Date()))) askNextTime();
+  };
+  const pickUp = practiceToPickUp(practiceLog, localDateKey(new Date()));
+  // Amrita falls silent before the microphone opens, so it doesn't hear her.
+  const openVoice = () => {
+    stopSpeaking();
+    setShowVoiceModal(true);
+  };
   // The shop cart (KAN-49): on this device, and on the account while signed in.
   const cart = useCart(auth);
   const [showVoiceModal, setShowVoiceModal] = useState(false);
@@ -303,7 +336,7 @@ export default function App() {
           current={currentView === 'profile' && account !== 'profile' ? 'account' : currentView}
           account={account}
           onSelect={selectView}
-          amritaHint={showAmritaHint}
+          amritaHint={showAmritaHint && !newVisitor}
           onAmritaHover={(over) => (over ? handleAmritaMouseEnter() : handleAmritaMouseLeave())}
         />
       </header>
@@ -321,6 +354,15 @@ export default function App() {
               exit={{ opacity: 0, y: -15 }}
               className="w-full"
             >
+              {newVisitor && (
+                <MeetAmritaBar
+                  onOpen={() => {
+                    setCurrentView('coach');
+                    setShowHome(true);
+                    window.scrollTo(0, 0);
+                  }}
+                />
+              )}
               <ShopView cart={cart} orderSession={shopReturn.order} startWithCartOpen={shopReturn.cart} />
             </motion.div>
           )}
@@ -396,7 +438,7 @@ export default function App() {
             >
               <CoachingDashboard
                 result={currentResult}
-                onBack={() => setCurrentResult(null)}
+                onBack={leavePractice}
                 isSaved={isResultSaved()}
                 onToggleSave={handleToggleSave}
                 showNotification={showToast}
@@ -421,7 +463,9 @@ export default function App() {
                 isStreaming={isStreaming}
                 onSend={sendMessage}
                 onOpenRitual={handleOpenRitual}
-                onOpenVoice={() => setShowVoiceModal(true)}
+                onOpenVoice={openVoice}
+                meeting={meeting}
+                byVoice={byVoice}
                 onReset={resetConversation}
                 voiceMuted={voiceMuted}
                 onToggleVoiceMuted={toggleVoiceMuted}
@@ -429,8 +473,21 @@ export default function App() {
             </motion.div>
           )}
 
+          {/* MEET AMRITA: the welcome for someone new (KAN-85) */}
+          {currentView === 'coach' && !currentResult && (chatItems.length === 0 || showHome) && newVisitor && (
+            <motion.div
+              key="meet"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="flex flex-col items-center w-full px-5 sm:px-6"
+            >
+              <MeetAmrita onStart={handleMeet} />
+            </motion.div>
+          )}
+
           {/* INITIAL WELCOME SCREEN (Soma Input Console) */}
-          {currentView === 'coach' && !currentResult && (chatItems.length === 0 || showHome) && (
+          {currentView === 'coach' && !currentResult && (chatItems.length === 0 || showHome) && !newVisitor && (
             <motion.div
               key="welcome"
               initial={{ opacity: 0, scale: 0.98 }}
@@ -465,6 +522,15 @@ export default function App() {
                 </p>
               </div>
 
+              {pickUp?.result && (
+                <PickUpPractice
+                  title={pickUp.title}
+                  minutes={pickUp.result.yogaPractice.durationMinutes}
+                  onRepeat={() => handleOpenRitual(pickUp.result!)}
+                  onCheckIn={() => handleConsultCoach(`I'm back. Last time I did "${pickUp.title}". I'd like to try something new today.`)}
+                />
+              )}
+
               {/* Major Input Area (The Soma Input Circle Container) */}
               <div className="w-full max-w-2xl space-y-5">
                 <div className="text-[12px] tracking-[0.15em] font-mono text-[#2D3436]/40 uppercase font-bold">
@@ -490,7 +556,7 @@ export default function App() {
                   {/* Micro Buttons */}
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <motion.button
-                      onClick={() => setShowVoiceModal(true)}
+                      onClick={openVoice}
                       aria-label="Activate voice consultation"
                       className="p-3 rounded-full bg-white border border-black/5 hover:bg-[#E8E1F2] text-stone-700 cursor-pointer shadow-md"
                       title="Activate voice consultation"
@@ -560,6 +626,7 @@ export default function App() {
       {/* 4. Advanced Vocal overlay Modal */}
       <VoiceModal
         isOpen={showVoiceModal}
+        plain={meeting}
         onClose={() => setShowVoiceModal(false)}
         onSubmitPrompt={(text) => {
           setInputValue(text);

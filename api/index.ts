@@ -1093,7 +1093,8 @@ export function buildSystemPrompt(
   recent: ReadonlyMap<string, string> = new Map(),
   weather: Weather | null = null,
   rightNow: RightNow = { hints: [] },
-  exploreInApp = false
+  exploreInApp = false,
+  meeting: { opening: string } | null = null
 ): string {
   const profileBlock = profile && Object.keys(profile).length
     ? JSON.stringify(profile, null, 1)
@@ -1164,6 +1165,8 @@ The user SPOKE this message and every word you write will be READ ALOUD to them.
 - If a topic truly needs depth, give the one-sentence heart of it and offer to say more.\n`
       : '';
 
+  const meetingBlock = meeting ? meetingPrompt(meeting.opening) : '';
+
   return `You are Amrita, PranaVeda's wellness companion — an experienced yoga therapist and Ayurvedic practitioner rooted in Yoga and Ayurveda.
 
 Your purpose is not to generate wellness plans. Your purpose is to build a long-term relationship that gradually helps this person become healthier, calmer, stronger, and more self-aware. Never behave like a questionnaire followed by a static report. Behave like an evolving wellness coach.
@@ -1211,7 +1214,7 @@ ${foodRulesPrompt(food)}
 - You CAN: converse over multiple turns, remember via the wellness profile, recommend from the catalog below, and see the user's local time${calendar ? ' and when their calendar is busy or free' : ''}${health ? ', and see the wearable readings listed below' : ''}${place ? ', and know the kind of place they are in' : ''}${weather ? ', and know roughly what the weather is like where they are' : ''}.
 - You CANNOT (yet): see the user's camera or posture, ${health ? 'read any wearable data beyond the readings listed below' : 'read wearables/sleep data'}, ${calendar ? 'see what their calendar events are or change their calendar' : 'access their calendar'}, control smart-home devices, or set reminders. If asked, say warmly that this isn't available yet — never pretend.
 
-${previousBlock}${calendarBlock}${healthBlock}${placeBlock}${weatherBlock}${rightNowPrompt(rightNow, catalog.hints)}${mealBlock}${recentBlock}${moveUp ? moveUpPrompt(moveUp) : ''}${voiceBlock}
+${previousBlock}${calendarBlock}${healthBlock}${placeBlock}${weatherBlock}${rightNowPrompt(rightNow, catalog.hints)}${mealBlock}${recentBlock}${moveUp ? moveUpPrompt(moveUp) : ''}${meetingBlock}${voiceBlock}
 # Context
 
 Local time for the user: ${localTime}
@@ -1220,6 +1223,46 @@ Wellness profile (accumulated across conversations, stored on the user's device)
 ${profileBlock}
 
 ${catalogPromptSummary(catalog, exploreInApp)}`;
+}
+
+// ============================ Meet Amrita (KAN-85) ============================
+
+// The first conversation with someone new on the website: a few questions, a
+// safety question, then a first practice. The app writes her opening, so the
+// prompt quotes it. The rules that matter most don't rest on the prompt: a
+// practice is refused until she has asked about health, and there is no dosha
+// result to give (toolsFor, meetingRefusal).
+export function meetingPrompt(opening: string): string {
+  return `\n# First meeting — this overrides the guidance above where they differ
+
+You are meeting this person for the first time.${opening ? ` You have already introduced yourself, in these words: "${opening}" Do not introduce yourself again.` : ''}
+
+Get to know them in about five minutes, then give them a first practice. What to learn, in whatever order the conversation makes natural:
+1. What brings them, and what they most want to work on.
+2. How they have been lately: sleep, energy, stress, or whatever they raise. If an answer opens something up, follow it with one question about that before moving on ("Is it hard to fall asleep, or do you wake in the night?").
+3. Their health and comfort: any injury, condition, pregnancy or movement that is uncomfortable. ALWAYS ask this before any practice. Say in a few words that it is only to choose something suitable and that they need not answer.
+4. What is realistic: how much time they have, and how much yoga they have done. Many already have a practice and want help keeping it up; if so, talk about what gets in the way.
+
+How to do it:
+- One question per message. First respond to what they said, in a sentence. Usually 4 to 6 questions in all; skip whatever they have already told you.
+- Use plain, everyday English. No poetic or mystical phrasing, no Sanskrit, and no dosha talk unless they bring it up.
+- If they skip a question, say that's fine and move on. Never ask it again or press for a reason. If they skip the health question, choose only the gentlest practice and invite them to stop if anything hurts.
+- If they ask to go straight to a practice, ask only the health question if you have not asked it yet, then give the practice.
+- If they want to stop, thank them and leave it there.
+- Do not diagnose, and do not name or guess a dosha from how they feel now: constitution (Prakriti) and how someone is at the moment (Vikriti) are different things. If they ask about their dosha, say you can explore it together after this first practice.
+- If they describe symptoms that sound serious, new or worsening, suggest seeing a doctor instead of offering a practice for them.
+- Record what they share with update_wellness_profile as you go.
+
+Finish with create_ritual: about 5 minutes (never more than 10, or than the time they have), gentle, 2 or 3 simple poses and an easy breath, suited to what they told you. Give the card everyday wording too. If poses don't suit them, use suggest_breathwork. After the card, say in one or two sentences why you chose it, and that you would like to hear how it felt afterwards.\n`;
+}
+
+const MEETING_PRACTICE_TOOLS = new Set(['create_ritual', 'suggest_breathwork']);
+
+// In a first meeting, a practice waits until she has asked about health.
+export function meetingRefusal(tool: string, input: any): string | undefined {
+  if (!MEETING_PRACTICE_TOOLS.has(tool)) return undefined;
+  if (input?.healthQuestion === 'answered' || input?.healthQuestion === 'skipped') return undefined;
+  return 'Not yet: this is a first meeting and you have not asked about their health. Ask now, in one question, whether there is an injury, a condition or a pregnancy to keep in mind, and wait for their answer.';
 }
 
 // ========================= Conversational chat (SSE) ==========================
@@ -1583,9 +1626,22 @@ export function applyProfileUpdate(profile: WellnessProfile, input: any, today =
 
 // The tools for one reply, with the served catalog's conditions listed where
 // Amrita records a user's conditions, so she uses the codes the safety check knows.
-export function toolsFor(catalog: Catalog): Anthropic.Tool[] {
+export function toolsFor(catalog: Catalog, meeting = false): Anthropic.Tool[] {
   const codes = catalog.conditions.map((c) => `${c.code} (${c.label})`).join(', ');
-  return tools.map((tool) => {
+  const offered = meeting ? tools.filter((tool) => tool.name !== 'present_dosha_profile') : tools;
+  return offered.map((tool) => {
+    if (meeting && MEETING_PRACTICE_TOOLS.has(tool.name)) {
+      const schema = tool.input_schema as { properties: Record<string, any>; required?: string[] };
+      const healthQuestion = {
+        type: 'string',
+        enum: ['answered', 'skipped', 'not_asked'],
+        description: 'Whether, in this conversation, you asked about injuries, conditions and pregnancy: "answered" if they replied (even "nothing"), "skipped" if they chose not to say, "not_asked" if you have not asked yet.',
+      };
+      return {
+        ...tool,
+        input_schema: { ...tool.input_schema, properties: { ...schema.properties, healthQuestion }, required: [...(schema.required ?? []), 'healthQuestion'] },
+      };
+    }
     if (tool.name !== 'update_wellness_profile') return tool;
     const schema = tool.input_schema as { properties: Record<string, any> };
     const addConditions = {
@@ -1837,7 +1893,7 @@ export function textBlockSeparator(previous: string, next: string): string {
 
 export function registerChatRoute(app: import('express').Express, client: Anthropic, apiKey: string | undefined) {
   app.post('/api/chat', async (req: Request, res: Response) => {
-    const { messages, profile: rawProfile, localTime, localDate, inputMode, previousSession, calendar, health, location, client: sentFrom } = req.body ?? {};
+    const { messages, profile: rawProfile, localTime, localDate, inputMode, previousSession, calendar, health, location, client: sentFrom, meeting } = req.body ?? {};
     if (!Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'messages array is required' });
     }
@@ -1919,6 +1975,15 @@ export function registerChatRoute(app: import('express').Express, client: Anthro
       .slice(-30)
       .map((m: any) => ({ role: m.role, content: m.content }));
 
+    // Meet Amrita (KAN-85): the app wrote her opening, so the conversation
+    // starts with her. The model's must start with the person, so the opening
+    // goes in the prompt instead.
+    const firstMeeting = meeting === true;
+    let opening = '';
+    if (firstMeeting) {
+      while (history.length > 1 && history[0].role === 'assistant') opening = String(history.shift()!.content).slice(0, 800);
+    }
+
     // Signed in and practising steadily: Amrita may offer a move up in experience.
     let moveUp: MoveUp | null = null;
     if (account && (profile.experience === 'beginner' || profile.experience === 'regular')) {
@@ -1981,7 +2046,8 @@ export function registerChatRoute(app: import('express').Express, client: Anthro
         feedback: { less: feedback.less.map(nameOf), more: feedback.more.map(nameOf) },
       }),
       // Only the website says where it's sent from; the apps don't.
-      sentFrom !== 'web'
+      sentFrom !== 'web',
+      firstMeeting ? { opening } : null
     );
 
     // The last text sent, so that when a reply resumes after a tool call it
@@ -2012,7 +2078,7 @@ export function registerChatRoute(app: import('express').Express, client: Anthro
           max_tokens: 3000,
           system,
           messages: history,
-          tools: toolsFor(catalog),
+          tools: toolsFor(catalog, firstMeeting),
         });
 
         // A text block starts with the first text of each model call, or
@@ -2060,7 +2126,12 @@ export function registerChatRoute(app: import('express').Express, client: Anthro
           let isError = false;
           const foodProblem = FOOD_CHECKED_TOOLS.has(block.name) ? foodRejection(foodHitsIn(block.input, food, notFood)) : undefined;
 
-          if (foodProblem) {
+          const tooEarly = firstMeeting ? meetingRefusal(block.name, block.input) : undefined;
+
+          if (tooEarly) {
+            resultText = tooEarly;
+            isError = true;
+          } else if (foodProblem) {
             resultText = foodProblem;
             isError = true;
           } else if (block.name === 'update_wellness_profile') {

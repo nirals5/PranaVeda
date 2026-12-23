@@ -6,6 +6,8 @@ interface VoiceModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmitPrompt: (spokenText: string) => void;
+  /** Everyday wording, for the first conversation (KAN-85). */
+  plain?: boolean;
 }
 
 /** Why voice can't be used, if it can't. */
@@ -38,7 +40,7 @@ export function voiceProblemFor(code: string): VoiceProblem | null {
   }
 }
 
-export default function VoiceModal({ isOpen, onClose, onSubmitPrompt }: VoiceModalProps) {
+export default function VoiceModal({ isOpen, onClose, onSubmitPrompt, plain = false }: VoiceModalProps) {
   const prefersReducedMotion = useReducedMotion();
   const [isRecording, setIsRecording] = useState(false);
   const [transcript, setTranscript] = useState('');
@@ -70,7 +72,7 @@ export default function VoiceModal({ isOpen, onClose, onSubmitPrompt }: VoiceMod
     }
 
     setIsRecording(true);
-    setStatusText("Aligning frequency... Speak naturally.");
+    setStatusText(plain ? "Getting ready to listen..." : "Aligning frequency... Speak naturally.");
     try {
       const rec = new SpeechRecognition();
       rec.continuous = true;
@@ -78,7 +80,7 @@ export default function VoiceModal({ isOpen, onClose, onSubmitPrompt }: VoiceMod
       rec.lang = 'en-US';
 
       rec.onstart = () => {
-        setStatusText("I am listening deeply. Share what is on your mind...");
+        setStatusText(plain ? "I'm listening. Take your time." : "I am listening deeply. Share what is on your mind...");
       };
 
       // The whole of what has been heard so far, final and interim alike, so
@@ -172,7 +174,7 @@ export default function VoiceModal({ isOpen, onClose, onSubmitPrompt }: VoiceMod
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="p-1 px-2.5 rounded-full text-[12px] font-mono tracking-widest font-semibold bg-[#E8E1F2] text-stone-700 uppercase flex items-center gap-1 shadow-sm">
-                <Sparkles className="w-2.5 h-2.5 text-[#8A79A5] animate-pulse" /> VOICE CONSULTATION
+                <Sparkles className="w-2.5 h-2.5 text-[#8A79A5] animate-pulse" /> {plain ? 'YOUR ANSWER' : 'VOICE CONSULTATION'}
               </span>
             </div>
             <button
@@ -246,10 +248,10 @@ export default function VoiceModal({ isOpen, onClose, onSubmitPrompt }: VoiceMod
           {/* Live Transcript Panel */}
           <div className="bg-white/40 border border-white/80 rounded-2xl p-4 min-h-[90px] flex flex-col justify-between mb-2">
             <span className="text-[12px] font-mono tracking-widest text-[#8A79A5] uppercase font-semibold mb-2 block">
-              VOICE TRANSLATION
+              {plain ? 'WHAT I HEARD' : 'VOICE TRANSLATION'}
             </span>
             <p className="text-stone-700 text-xs font-serif italic leading-relaxed">
-              {transcript || (problem ? "Nothing heard." : "Speak naturally... share physical aches, sleepless cycles, stress blockages, or energy priorities.")}
+              {transcript || (problem ? "Nothing heard." : plain ? "Your words will appear here." : "Speak naturally... share physical aches, sleepless cycles, stress blockages, or energy priorities.")}
             </p>
           </div>
 
@@ -266,7 +268,7 @@ export default function VoiceModal({ isOpen, onClose, onSubmitPrompt }: VoiceMod
               disabled={!spoken}
               className="flex-1 py-3 bg-[#8A79A5] hover:bg-[#72618F] text-white text-xs uppercase tracking-widest font-mono font-bold rounded-xl shadow-[0_8px_20px_rgba(138,121,165,0.3)] transition-all flex items-center justify-center gap-1.5 cursor-pointer hover:translate-y-[-1px] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-[#8A79A5] disabled:hover:translate-y-0"
             >
-              <Check className="w-3.5 h-3.5" /> Submit Voice Query
+              <Check className="w-3.5 h-3.5" /> {plain ? 'Send answer' : 'Submit Voice Query'}
             </button>
           </div>
         </motion.div>

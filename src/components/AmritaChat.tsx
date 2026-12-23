@@ -6,6 +6,7 @@ import { ChatItem, ChatCard, RecommendationResult, BreathworkPattern, DoshaProfi
 import pranavedaIcon from '../assets/pranaveda_icon.svg';
 import CautionNote from './CautionNote';
 import PrincipleNote from './PrincipleNote';
+import { SKIP_QUESTION, SKIP_TO_PRACTICE } from '../lib/meeting';
 import { fallbackToFlatImage, poseFlatUrl, posePictureUrl } from '../lib/poseImages';
 
 /** "3 minutes" → "3 min", for the small labels under the pictures. */
@@ -20,6 +21,9 @@ interface AmritaChatProps {
   onReset: () => void;
   voiceMuted: boolean;
   onToggleVoiceMuted: () => void;
+  /** The first conversation (KAN-85): ways to skip, and a clear way to talk. */
+  meeting?: boolean;
+  byVoice?: boolean;
 }
 
 const markdownComponents = {
@@ -217,6 +221,23 @@ function DoshaProfileCard({ profile }: { profile: DoshaProfileResult }) {
 // when they exist; until then the emoji carries the visual.
 function OptionTiles({ options, active, onAnswer }: { options: AnswerOption[]; active: boolean; onAnswer: (label: string) => void }) {
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  // Words only: plain chips, with no picture to leave a gap for.
+  if (!options.some((o) => o.emoji || o.imageId)) {
+    return (
+      <div className="flex flex-wrap gap-2 max-w-lg">
+        {options.map((opt) => (
+          <button
+            key={opt.label}
+            disabled={!active}
+            onClick={() => onAnswer(opt.label)}
+            className={`min-h-[44px] px-5 rounded-full bg-white/70 border border-[#8A79A5]/25 text-[14px] font-sans text-stone-800 transition-colors ${active ? 'cursor-pointer hover:bg-white hover:border-[#8A79A5]/60' : 'opacity-55 cursor-default'}`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className={`grid gap-2.5 max-w-md ${options.length <= 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-' + Math.min(options.length, 4)}`}>
       {options.map((opt) => (
@@ -257,13 +278,14 @@ function CardBlock({ card, active, onOpenRitual, onAnswer }: { card: ChatCard; a
   return <BreathworkCard pattern={card.pattern} note={card.note} principle={card.principle} />;
 }
 
-export default function AmritaChat({ items, isStreaming, onSend, onOpenRitual, onOpenVoice, onReset, voiceMuted, onToggleVoiceMuted }: AmritaChatProps) {
+export default function AmritaChat({ items, isStreaming, onSend, onOpenRitual, onOpenVoice, onReset, voiceMuted, onToggleVoiceMuted, meeting = false, byVoice = false }: AmritaChatProps) {
   const [draft, setDraft] = useState('');
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    // Her opening alone is read from the top.
+    if (el) el.scrollTop = items.length === 1 ? 0 : el.scrollHeight;
   }, [items]);
 
   const submit = () => {
@@ -277,7 +299,7 @@ export default function AmritaChat({ items, isStreaming, onSend, onOpenRitual, o
       {/* Thread header */}
       <div className="flex items-center justify-between pb-3">
         <span className="p-1 px-3 rounded-full text-[11px] font-mono tracking-widest font-semibold bg-[#E8E1F2]/70 text-stone-600 uppercase flex items-center gap-1.5">
-          <Sparkles className="w-3 h-3 text-[#8A79A5]" /> In conversation with Amrita
+          <Sparkles className="w-3 h-3 text-[#8A79A5]" /> {meeting ? 'Meeting Amrita' : 'In conversation with Amrita'}
         </span>
         <div className="flex items-center gap-1">
           <button
@@ -342,6 +364,32 @@ export default function AmritaChat({ items, isStreaming, onSend, onOpenRitual, o
 
       {/* Composer */}
       <div className="pt-3 pb-1">
+        {meeting && (
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 pb-2">
+            {byVoice && (
+              <button
+                onClick={onOpenVoice}
+                disabled={isStreaming}
+                className="flex items-center justify-center gap-2 min-h-[48px] w-full sm:w-auto px-8 rounded-full bg-[#71608E] hover:bg-[#5F5079] text-white text-[15px] font-sans font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default"
+              >
+                <Mic className="w-4 h-4" aria-hidden /> Tap to answer
+              </button>
+            )}
+            {[
+              ['Skip this question', SKIP_QUESTION],
+              ['Go to a short practice', SKIP_TO_PRACTICE],
+            ].map(([label, message]) => (
+              <button
+                key={label}
+                onClick={() => onSend(message)}
+                disabled={isStreaming}
+                className="min-h-[44px] text-[13px] font-sans text-[#71608E] hover:text-[#2D3436] underline underline-offset-4 decoration-[#8A79A5]/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="relative flex items-center bg-white/60 backdrop-blur-[20px] rounded-[32px] border border-white/80 p-2.5 px-5 shadow-[0_10px_30px_rgba(0,0,0,0.04)] focus-within:border-[#8A79A5]/40 focus-within:shadow-[0_12px_36px_rgba(138,121,165,0.2)] transition-all duration-300">
           <input
             type="text"
@@ -350,7 +398,7 @@ export default function AmritaChat({ items, isStreaming, onSend, onOpenRitual, o
             onKeyDown={(e) => {
               if (e.key === 'Enter') submit();
             }}
-            placeholder={isStreaming ? 'Amrita is speaking…' : 'Continue the conversation…'}
+            placeholder={isStreaming ? 'Amrita is speaking…' : meeting ? 'Type your answer…' : 'Continue the conversation…'}
             aria-label="Message Amrita"
             className="w-full min-w-0 bg-transparent border-none text-[#2D3436] placeholder-[#2D3436]/30 font-sans text-[15px] focus-visible:outline-none focus-visible:ring-0 mr-3 py-1"
           />

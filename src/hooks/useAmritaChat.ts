@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usage } from '../lib/usage';
 import { ChatCard, ChatItem, WellnessProfile } from '../types';
 import { useSpeech } from './useSpeech';
@@ -7,6 +7,7 @@ import { HealthContext } from './useWearableHealth';
 import { LocationContext } from './usePlace';
 import { fetchWithSession } from '../lib/auth';
 import { localDateKey } from './usePracticeLog';
+import { endsMeeting, meetingUnderWay, nextTimeItem, openingItem, rememberMeeting, type MeetingStart } from '../lib/meeting';
 
 const CHAT_KEY = 'pranaveda_chat';
 const CHAT_TS_KEY = 'pranaveda_chat_ts';
@@ -19,8 +20,9 @@ const MUTED_KEY = 'pranaveda_voice_muted';
 // can check in on it (or resume something unfinished, like a dosha discovery).
 const SESSION_GAP_MS = 4 * 60 * 60 * 1000;
 
+// Amrita's opening alone (KAN-85) is not a conversation to come back to.
 function archiveSession(items: ChatItem[]) {
-  if (!items.length) return;
+  if (!items.some((i) => i.role === 'user')) return;
   try {
     localStorage.setItem(LAST_SESSION_KEY, JSON.stringify(items.slice(-12)));
   } catch {}
@@ -85,6 +87,7 @@ export function useAmritaChat(
     const lastActivity = loadJson<number>(CHAT_TS_KEY, 0);
     if (stored.length && lastActivity && Date.now() - lastActivity > SESSION_GAP_MS) {
       archiveSession(stored);
+      rememberMeeting(false);
       try {
         localStorage.removeItem(CHAT_KEY);
       } catch {}
@@ -94,6 +97,12 @@ export function useAmritaChat(
   });
   const [profile, setProfile] = useState<WellnessProfile>(() => loadJson<WellnessProfile>(PROFILE_KEY, {}));
   const [isStreaming, setIsStreaming] = useState(false);
+  // Meet Amrita (KAN-85): the first conversation, until its practice.
+  const [meeting, setMeetingState] = useState(meetingUnderWay);
+  const setMeeting = useCallback((on: boolean) => {
+    rememberMeeting(on);
+    setMeetingState(on);
+  }, []);
   const [voiceMuted, setVoiceMuted] = useState<boolean>(() => loadJson<boolean>(MUTED_KEY, false));
   const abortRef = useRef<AbortController | null>(null);
   const { speak, stop: stopSpeaking } = useSpeech();
@@ -156,7 +165,7 @@ export function useAmritaChat(
         const { response, sessionEnded } = await fetchWithSession('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ client: 'web', messages: history, profile, localTime: now.toLocaleString(), localDate: localDateKey(now), inputMode, previousSession, calendar: calendar ?? undefined, health: health ?? undefined, location: location ?? undefined }),
+          body: JSON.stringify({ client: 'web', meeting: meeting || undefined, messages: history, profile, localTime: now.toLocaleString(), localDate: localDateKey(now), inputMode, previousSession, calendar: calendar ?? undefined, health: health ?? undefined, location: location ?? undefined }),
           signal: controller.signal,
         });
         if (sessionEnded) onSessionEnded?.();
@@ -188,6 +197,7 @@ export function useAmritaChat(
               patchAssistant((m) => ({ ...m, text: m.text + event.delta }));
             } else if (event.type === 'card') {
               patchAssistant((m) => ({ ...m, cards: [...m.cards, event.card as ChatCard] }));
+              if (endsMeeting(event.card)) setMeeting(false);
             } else if (event.type === 'profile') {
               setProfile(event.profile ?? {});
             } else if (event.type === 'error') {
@@ -221,7 +231,7 @@ export function useAmritaChat(
         abortRef.current = null;
       }
     },
-    [items, profile, isStreaming, voiceMuted, speak, stopSpeaking, calendar, health, location, onSessionEnded]
+    [items, profile, isStreaming, meeting, setMeeting, voiceMuted, speak, stopSpeaking, calendar, health, location, onSessionEnded]
   );
 
   const resetConversation = useCallback(() => {
@@ -232,7 +242,25 @@ export function useAmritaChat(
       return [];
     });
     setIsStreaming(false);
-  }, [stopSpeaking]);
+    setMeeting(false);
+  }, [stopSpeaking, setMeeting]);
 
-  return { items, profile, replaceProfile: setProfile, isStreaming, sendMessage, resetConversation, voiceMuted, toggleVoiceMuted, stopSpeaking };
+  // Opens the first conversation with Amrita's own words, spoken aloud when
+  // they chose to talk.
+  const startMeeting = useCallback(
+    (start: MeetingStart) => {
+      const opening = openingItem(start);
+      setItems([opening]);
+      setMeeting(true);
+      if (start === 'voice' && !voiceMuted) speak(toSpeakable(opening.text));
+    },
+    [setMeeting, speak, voiceMuted]
+  );
+
+  // After the first practice (KAN-85).
+  const askNextTime = useCallback(() => setItems((prev) => [...prev, nextTimeItem()]), []);
+
+  const hadConversation = useMemo(() => loadJson<ChatItem[]>(LAST_SESSION_KEY, []).length > 0, [items]);
+
+  return { items, profile, replaceProfile: setProfile, isStreaming, sendMessage, resetConversation, meeting, startMeeting, askNextTime, hadConversation, voiceMuted, toggleVoiceMuted, stopSpeaking };
 }
