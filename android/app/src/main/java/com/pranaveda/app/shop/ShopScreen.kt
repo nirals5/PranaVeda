@@ -5,7 +5,12 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.mutableFloatStateOf
@@ -246,7 +251,8 @@ private fun RoundButton(icon: Int, label: String, onClick: () -> Unit, modifier:
 
 /**
  * KAN-77: a tapped photo, large, over a dark background. Swipe between
- * photos, pinch to zoom, and close with the round button or back.
+ * photos, pinch to zoom (back to normal size on letting go, as on the
+ * iPhone), and close with the round button or back.
  */
 @Composable
 private fun PhotoViewer(photos: List<ShopImage>, start: Int, onClose: () -> Unit) {
@@ -255,6 +261,8 @@ private fun PhotoViewer(photos: List<ShopImage>, start: Int, onClose: () -> Unit
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f))) {
             HorizontalPager(pager, Modifier.fillMaxSize().padding(vertical = 64.dp, horizontal = 8.dp).clip(RoundedCornerShape(24.dp))) { page ->
                 var zoom by remember { mutableFloatStateOf(1f) }
+                // Follows the fingers exactly; eases back once they let go.
+                val shownZoom by animateFloatAsState(zoom, if (zoom == 1f) spring() else snap(), label = "photo zoom")
                 val photo = photos[page]
                 SubcomposeAsyncImage(
                     model = AppConfig.resolve(photo.url),
@@ -262,8 +270,19 @@ private fun PhotoViewer(photos: List<ShopImage>, start: Int, onClose: () -> Unit
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(page) { detectTransformGestures { _, _, scale, _ -> zoom = (zoom * scale).coerceIn(1f, 4f) } }
-                        .graphicsLayer { scaleX = zoom; scaleY = zoom },
+                        // KAN-86: takes only two-finger touches, so the pager gets the swipes.
+                        .pointerInput(page) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                do {
+                                    val event = awaitPointerEvent()
+                                    val pinched = ShopProduct.pinchZoom(zoom, event.changes.count { it.pressed }, event.calculateZoom())
+                                    if (pinched != null) event.changes.forEach { it.consume() }
+                                    zoom = pinched ?: 1f
+                                } while (event.changes.any { it.pressed })
+                            }
+                        }
+                        .graphicsLayer { scaleX = shownZoom; scaleY = shownZoom },
                 )
             }
             RoundButton(R.drawable.ic_close, "Close photo", onClose, Modifier.align(Alignment.TopEnd).padding(16.dp))
