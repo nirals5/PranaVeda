@@ -21,6 +21,7 @@ import type {
 import { photosFor, videosFor } from "../../db/shop/photoChoice";
 import type { CartApi } from "../hooks/useCart";
 import { cartCount, checkCart, MAX_QUANTITY } from "../lib/cart";
+import { productPage, trackVisit } from "../lib/visits";
 
 // The Shop tab (KAN-40): PranaVeda's own products from /api/shop, as cards
 // that open in a pop-up over the grid (KAN-77). Until any product is live, the embedded skido2.com
@@ -1264,6 +1265,13 @@ export default function ShopView({
       setOpenId(linked.current);
     linked.current = null;
   }, [shop]);
+
+  // KAN-84: a product opened counts as a page, only if it's one of ours (the
+  // id can come from the address).
+  const viewedId = shop?.products.find((p) => p.id === openId)?.id;
+  useEffect(() => {
+    if (viewedId) trackVisit(productPage(viewedId));
+  }, [viewedId]);
 
   if (shop && shop.products.length === 0) return <EmbeddedStore />;
 

@@ -10,6 +10,7 @@ import VoiceModal from './components/VoiceModal';
 import WellnessInsight from './components/WellnessInsight';
 import CoachingDashboard from './components/CoachingDashboard';
 import { browserSend, usage } from './lib/usage';
+import { trackVisit } from './lib/visits';
 import AmritaChat from './components/AmritaChat';
 import DoshaProfileView from './components/DoshaProfileView';
 import ShopView from './components/ShopView';
@@ -137,6 +138,10 @@ export default function App() {
       document.removeEventListener('visibilitychange', leaving);
     };
   }, []);
+  // Website visits (KAN-84): the Shop is its own page; every other screen
+  // counts as home, so which one someone opened is never sent.
+  const page = currentView === 'shop' ? '/shop' : '/';
+  useEffect(() => trackVisit(page), [page]);
   // Places and the calendar link, on the account once the user turns that on.
   const connectionsSync = useConnectionsSync(auth, place, calendar);
   const { items: chatItems, profile, replaceProfile, isStreaming, sendMessage, resetConversation, voiceMuted, toggleVoiceMuted } = useAmritaChat(
