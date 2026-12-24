@@ -77,6 +77,13 @@ data class ShopProduct(
         /** KAN-77: where the photo viewer is, "3 of 8". */
         fun photoCounter(index: Int, count: Int): String = "${index + 1} of $count"
 
+        /**
+         * KAN-86: the photo viewer's zoom after a touch moves, from normal size
+         * to four times. Null with fewer than two fingers: that touch is a
+         * swipe between photos.
+         */
+        fun pinchZoom(zoom: Float, fingers: Int, scale: Float): Float? = if (fingers < 2) null else (zoom * scale).coerceIn(1f, 4f)
+
         /** The whole option ("Bottle Green") or one part of it ("Red" in "S / Red"), ignoring case and spaces. */
         fun photoMatches(tag: String, option: String): Boolean {
             fun norm(s: String) = s.trim().split(Regex("\\s+")).joinToString(" ").lowercase()

@@ -263,4 +263,17 @@ class ShopPhotoViewerTest {
     @Test fun saysWhichPhotoIsShowing() {
         assertEquals("3 of 8", ShopProduct.photoCounter(2, 8))
     }
+
+    // KAN-86: the zoom used to take one-finger drags too, so swiping did nothing.
+    @Test fun leavesOneFingerForSwipingBetweenPhotos() {
+        assertNull(ShopProduct.pinchZoom(zoom = 1f, fingers = 1, scale = 1f))
+        assertNull(ShopProduct.pinchZoom(zoom = 2f, fingers = 1, scale = 1.5f))
+        assertNull(ShopProduct.pinchZoom(zoom = 1f, fingers = 0, scale = 1f))
+    }
+
+    @Test fun zoomsWithTwoFingersBetweenNormalSizeAndFourTimes() {
+        assertEquals(3f, ShopProduct.pinchZoom(zoom = 2f, fingers = 2, scale = 1.5f))
+        assertEquals(4f, ShopProduct.pinchZoom(zoom = 3f, fingers = 2, scale = 2f))
+        assertEquals(1f, ShopProduct.pinchZoom(zoom = 1f, fingers = 2, scale = 0.5f))
+    }
 }
