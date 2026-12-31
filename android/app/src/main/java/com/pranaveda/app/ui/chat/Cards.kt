@@ -31,7 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -43,6 +47,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import coil3.compose.SubcomposeAsyncImage
 import com.pranaveda.app.model.AnswerOption
@@ -189,10 +194,22 @@ fun PoseImage(url: String?, modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * Stops a list handing its sheet what is left of a scroll at either end, which
+ * would drag or throw the sheet (KAN-91). The sheet's handle still drags.
+ */
+internal object KeepScrollInside : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = available
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = available
+}
+
 @Composable
 private fun RitualDetail(result: RecommendationResult, onBegin: () -> Unit) {
     LazyColumn(
-        Modifier.fillMaxHeight(0.95f),
+        // The full height, not part of it: a shorter sheet's place depends on its
+        // top padding, which depends on its place, and it bounced without end (KAN-91).
+        Modifier.nestedScroll(KeepScrollInside).fillMaxHeight(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
